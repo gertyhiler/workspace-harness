@@ -1,0 +1,7 @@
+id: magazine
+name: Magazine website
+path: apps/magazine
+role: frontend
+groups: [editorial]
+description: Publishes destination articles.
+dependencies: [mail]

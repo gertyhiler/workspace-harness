@@ -1,0 +1,4 @@
+id: travel
+name: Travel
+aliases: [trips, поездки]
+default_project: web

@@ -1,0 +1,8 @@
+id: web
+name: Travel website
+path: apps/travel
+role: frontend
+groups: [travel]
+description: Displays trips and starts reservations.
+aliases: [site, сайт студии]
+dependencies: [booking, billing, mail]

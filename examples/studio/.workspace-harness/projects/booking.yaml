@@ -1,0 +1,11 @@
+id: booking
+name: Reservations
+path: services/reservations
+role: backend
+groups: [services]
+description: Owns reservation holds and cancellations.
+aliases: [бронирование, reservations]
+dependencies: [mail]
+knowledge:
+  - title: Hold lifecycle
+    path: .workspace-harness/knowledge/holds.md

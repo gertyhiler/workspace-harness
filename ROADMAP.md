@@ -1,0 +1,25 @@
+# Roadmap
+
+Milestones describe capability gates, not release dates. Each row includes all earlier gates. The implementing agent runs the checks, fixes regressions within scope and records the tested revision, environment and remaining gaps. It does not wait for a human between authorized engineering steps. Publishing, installing into a live workspace and human acceptance remain distinct actions.
+
+| Stage | Deliverable | Evidence required to exit |
+|---|---|---|
+| 0 · design | Charter, field audit, alternatives, ADRs, v1 schema draft, command contract, synthetic workspace | Fresh setup, schema and negative tests, example path and link checks, reproducible design archive. No runtime claim. |
+| 0.1.0 | Go CLI, local init and attach, config loader, discover/scan, map, resolver, context, local Git facts | Run [navigation cases](docs/TESTING.md) on Linux, macOS and Windows, including external worktrees and offline startup. Show no repository writes. Measure warm latency and prompt size. |
+| 0.2.0 | Codex and OpenCode integration, one global entry per client, progressive disclosure | Replay startup fixtures and run real client probes. Demonstrate root, repo, resume, outside, nested and duplicate-hook behavior. Record supported client versions. |
+| 0.3.0 | Skills, MCP and roles, SkillsX bridge, drift detection and scoped sync | Compare desired, installed and client-visible inventory. Exercise conflicting pins, missing adapter, rollback, user edits, no cross-workspace leakage and empty second diff. |
+| 0.4.0 | Team clone/bootstrap, remote attach, doctor, refresh and optional scheduling | Recreate a clean machine from a synthetic remote, preserve dirty and existing checkouts, diagnose partial failure, uninstall schedules on each OS. |
+| 0.5.0 | Bundled init, onboard, audit and update skills plus contributor and operator guides | Install with SkillsX into a disposable consumer. Rehearse manual and agent routes. Review generated diffs against the gold map. Run [pilot protocol](docs/workflows/pilots.md). |
+| 1.0.0 | Stable formats, migration guide, reproducible examples, packaging and support matrix | Resolve pilot findings, obtain operator acceptance, document rollback and compatibility, test signed or checksummed release artifacts on clean machines. |
+
+## Release track
+
+Target GitHub Releases for versioned archives and checksums, then Homebrew and WinGet. Reserve neither a package name nor a command globally until checking collisions. Publish English source and reference docs with a Russian onboarding path. Use SemVer for the CLI and separately version persisted schemas and machine output. During 0.x publish breaking-change notes and migration fixtures.
+
+## Deferred experiments
+
+- HTTP and AMQP first, then optional gRPC, OpenAPI and package edges. Compare against direct search before enabling. No full AST graph in the core.
+- Cached activity, task hints and MCP results only after measuring accuracy, cost, staleness and privacy. No automatic current task.
+- Claude Code, Orca and an MCP facade over the same query logic after adapter evidence. No duplicate resolver.
+
+See [decisions](docs/adr/README.md) and [verification](docs/TESTING.md).

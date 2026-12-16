@@ -1,0 +1,4 @@
+id: editorial
+name: Editorial
+aliases: [magazine]
+default_project: magazine

@@ -1,0 +1,31 @@
+# Map format v1 · draft
+
+A workspace has a local binding and a portable map. The schema documents in [schemas](../../schemas/README.md) cover the first offline slice. Later provider and capability configuration needs a separate schema review before it becomes writable. Unknown keys fail validation.
+
+## Layout and binding
+
+The operator registers an absolute canonical workspace root locally. The usual map is a separate checkout in `.workspace-harness/` under that root. A local binding can point to a separately stored trusted map, including for read-only trees. Store bindings outside team Git. Registering a nested directory does not grant its parent access to it.
+
+| Purpose | Linux and macOS | Windows |
+|---|---|---|
+| Registry, preferences | XDG_CONFIG_HOME or ~/.config | %APPDATA% |
+| Durable local data | XDG_DATA_HOME or ~/.local/share | %LOCALAPPDATA%/Data |
+| State, journals | XDG_STATE_HOME or ~/.local/state | %LOCALAPPDATA%/State |
+| Rebuildable indexes | XDG_CACHE_HOME or ~/.cache | %LOCALAPPDATA%/Cache |
+
+Append `workspace-harness` to each base. Honor absolute [XDG overrides](https://specifications.freedesktop.org/basedir/latest/). Expand home only at local registration. Use native path APIs and volume case rules. A different mount or machine can use the same team map. The registry example in [the fixture](../../examples/studio/README.md) is illustrative.
+
+## Portable map
+
+- UTF-8 YAML, one object per file. Reject duplicate keys, aliases, merges, custom tags and multi-document input. Use JSON-compatible scalar values. Limit file size, depth and count before indexing.
+- `workspace.yaml` defines schema version, stable ID, name, default group and optional worktree root, instructions and knowledge. Recursively discover `groups/**/*.yaml` and `projects/**/*.yaml`. Do not follow directory symlinks during discovery.
+- Each group has an ID, name and optional parent, aliases and default project. A project declares its ID, name, purpose, role, path, memberships and optional directed dependencies. IDs are unique across the workspace. Filenames do not determine identity. Membership is many-to-many. Parent cycles are invalid. Dependency cycles are legal and traversal uses a visited set.
+- Default group and default project must exist. A group's default project must belong to that group. A project has one canonical path. Reject duplicate physical roots and OS-specific collisions. Compute reverse dependencies from forward edges.
+- **Every portable path is relative to the workspace root**, including references inside nested YAML files. Use slash separators. Reject absolute, drive-qualified, UNC, home, environment substitution, empty, dot and traversal segments. Resolve symlinks and junctions before access. Reject escapes, including through an existing parent of a missing path. External linked worktrees need independent Git identity proof.
+- Knowledge entries have a title and exactly one path or credential-free HTTPS URL. They may attach to any scope. Keep the source in its owning repository, vault or documentation service. No copying or startup fetch. Optional shared notes may live under `.workspace-harness/knowledge/`.
+
+## Precedence
+
+Workspace defaults → ancestor groups → selected group → project → personal preferences. A local preference may narrow permissions. Restrictions accumulate across all applicable groups. A conflict requiring a choice produces candidates, never arbitrary file-order precedence. A personal alias cannot bypass an isolation boundary. Team config cannot install executable extensions or relax machine policy.
+
+Moving a folder preserves its project ID after review. Match a moved checkout by verified Git identity and normalized, credential-free origin as a hint. Multiple clones of the same origin remain distinct until confirmed. Present additions, removals and renames as a diff. Never delete approved descriptions during scan.

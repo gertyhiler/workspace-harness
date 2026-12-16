@@ -1,0 +1,11 @@
+/.venv/
+/dist/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+.env.*
+/.codex/config.toml
+
+/.agents/skills/*
+!/.agents/skills/README.md

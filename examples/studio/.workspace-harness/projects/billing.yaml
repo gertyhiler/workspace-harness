@@ -1,0 +1,6 @@
+id: billing
+name: Billing
+path: services/billing
+role: backend
+groups: [services]
+description: Prepares invoices and reconciles settlements.

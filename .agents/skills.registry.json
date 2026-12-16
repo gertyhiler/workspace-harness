@@ -1,0 +1,530 @@
+{
+  "version": 1,
+  "categories": {
+    "external": {},
+    "processes": {},
+    "reviews": {}
+  },
+  "sources": {
+    "mattpocock": {
+      "type": "git",
+      "url": "https://github.com/mattpocock/skills.git",
+      "ref": "main"
+    },
+    "gertyhiler": {
+      "type": "git",
+      "url": "https://github.com/gertyhiler/skills.git",
+      "ref": "main"
+    },
+    "lucasmeijer": {
+      "type": "git",
+      "url": "https://github.com/lucasmeijer/lucas-skills.git",
+      "ref": "main"
+    }
+  },
+  "agents": {
+    "codex": {}
+  },
+  "skills": {
+    "ask-matt": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/ask-matt",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:b177856e82518688d35df84c87cfcee676dda49585d33a70cb2fc65028331805",
+        "metadata": "sha256:bdffbc5a0a99ed1b6ef3253d251d755fd18162b9845972e380007f844b09b05c"
+      }
+    },
+    "code-review": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/code-review",
+        "revision": "6f7f7831a625f040a8e06a0e7954826b87ce775a"
+      },
+      "hashes": {
+        "payload": "sha256:287073c3193749876587f2b04063c7de816323cab1122c8ad84ecd5583eaeb74",
+        "metadata": "sha256:8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352"
+      }
+    },
+    "codebase-design": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/codebase-design",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:b9703215f35f6132582764f0114a569af9aeaee439e17be5966dc18a35e75693",
+        "metadata": "sha256:edebc9e4fcfe102114012575eaa9600b9b5fd08c311664f389c36e7bc717740f"
+      }
+    },
+    "diagnosing-bugs": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/diagnosing-bugs",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:b20f174156739b3757153f847241965ecb8aa52a6a12a688d34098ad61ca0311",
+        "metadata": "sha256:3e430dbe4334a87597488c060cb3dc3786bb00c9182877d6f5ec41f62490e90b"
+      }
+    },
+    "domain-modeling": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/domain-modeling",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:b753bd7880c6dc68a9e67577fdb4d90b88d88df08b2ce915b0171fb9e4d1daf9",
+        "metadata": "sha256:f6bf2aa996c6e6f53fdd0708e18a0d16a56aed8322cca59fedbe3c0d2c75f06b"
+      }
+    },
+    "git-guardrails-claude-code": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/misc/git-guardrails-claude-code",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:ff1cb897675917a1a3eab88514af5e0c8704e7f3fa71161e5b664bbb06d2b2ef",
+        "metadata": "sha256:d53cd783fc0ac208dec9a4c267989284384785aab6422dccdaed42f9e40243ec"
+      }
+    },
+    "grill-me": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/productivity/grill-me",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:6cbbb2efea341581c027852f4adbaf36d5498139ff7c1c5f9c0dfe281b8668f8",
+        "metadata": "sha256:c061e39c3e0f9d865fb1b97556d485704af2a8a58f4b8221a8917a5c2074a32b"
+      }
+    },
+    "grill-with-docs": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/grill-with-docs",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:66c0b6e68957c62b9ee1330b6cafa7f251570810818a5a1ee65c11b30b406df0",
+        "metadata": "sha256:94cd0ab161fb468a836349f5ed482ba58ce8e709a05c57ce533d739dbd35cca9"
+      }
+    },
+    "grilling": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/productivity/grilling",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:3b0a2e8299606f028283f3a701854ebf0d925b9d58984aa7dab5a1d40458af56",
+        "metadata": "sha256:1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b"
+      }
+    },
+    "handoff": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/productivity/handoff",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:c5efee9a47e95166bd493898c3a0ae8a380c3bbf1bc10fea5145636cc914f11a",
+        "metadata": "sha256:5c479fd562c691851690e8b18c8501045bef0943c10743d636b2fae26add1d28"
+      }
+    },
+    "implement": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/implement",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:77845c8a1c3d3de435e2374c28cd64e4e496f1027ed9cefdb8aa13a588472a3f",
+        "metadata": "sha256:8970a8596ade0c28ab427f41a4ea242d6bdf6186c59ebf55e1238dbecaab79dc"
+      }
+    },
+    "improve-codebase-architecture": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/improve-codebase-architecture",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:e3d3afa25a5ed2771bd8dfb799a62ffb363daafd6847180dd205b506bbba2673",
+        "metadata": "sha256:c8cb20f68ebf0edb4e497bc11ae5fcaa196004e661cd189015b04f4109ced7f1"
+      }
+    },
+    "migrate-to-shoehorn": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/misc/migrate-to-shoehorn",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:d48b60a4c0047011df22ab428c4eceb076225a41d0297003a4f3524d99a72e50",
+        "metadata": "sha256:395c2db852e66a199f1cd07f7ed92d66cb6f0787460c5475926f1a5e778b699d"
+      }
+    },
+    "prototype": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/prototype",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:1cc80bbe46d4528354816119cf34b4f19c87a13a90c715439cb8429aba8a0884",
+        "metadata": "sha256:5af65e43ab41a350436697b81e27b7f848d36782043b73c322bb2c9fa9cc55dc"
+      }
+    },
+    "research": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/research",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:d683c2e04d9f1bfd6416f43889b4322c9ea36370e20d3274888aa8a75c206639",
+        "metadata": "sha256:9b4c470d63221c1f68f22df70b83e2f12401b317babe0d1b7b5f24a974474d0d"
+      }
+    },
+    "setup-matt-pocock-skills": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/setup-matt-pocock-skills",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:c70ad35149a634553b97e4686e4b387f979dc6fe653149cdf8184cf4a08abb70",
+        "metadata": "sha256:9527de0110541c45712319025155aeab8dc7d77c6ed6e5e83271bab1851ab939"
+      }
+    },
+    "setup-pre-commit": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/misc/setup-pre-commit",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:8bd0b4a1548218a1ab2d2c812b870aba27fdfd9878b42f817522aacd8e222649",
+        "metadata": "sha256:acf41db398c5c43afe504008bb7d615a97b6498b0f1f6c5b2395254c0bfb57d1"
+      }
+    },
+    "tdd": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/tdd",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:5d74bfc7c997a06b7e0d4b6c5fb4a353a97a744411fa273bc3ca86573153ec4c",
+        "metadata": "sha256:ea6f01cf1b8c06a4b0f5b649d74b1b8ce8685e72af1b38d70d877693e092af0b"
+      }
+    },
+    "to-questionnaire": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/productivity/to-questionnaire",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:732ba3775fd6564855303b6b5db805862d90d9958b0d925dbe8f0cc8c7bc006c",
+        "metadata": "sha256:9e8a06c38c8842eea8d4922cb9d1ead8e3ace647bab259b943c994a1b4742bc2"
+      }
+    },
+    "to-spec": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/to-spec",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:f94673c631bac79df8743fe930b7b1b466410780289e11ebdb5db849677da99a",
+        "metadata": "sha256:1c5b4d1e3d8e52287ef19cc2742fdbbfae1914ac75d33af3e4c8174f08cc55bb"
+      }
+    },
+    "to-tickets": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/to-tickets",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:40c29c703170804bdcf3d68e61226902c90c3fb3800ec872d6f79ea62be3da71",
+        "metadata": "sha256:21bc6215fffcd7614e9f772bb1760e87cc5fc7dcc707e7d282bc9414267a6090"
+      }
+    },
+    "triage": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/triage",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:07c797ceb862f8e4c7d16047e0e18af7416063ab36f6947b2ccb4736720793e2",
+        "metadata": "sha256:2e683717720cf456d165d0bb1a68bb600d0b6a8ccb61841c172e50d26f95351c"
+      }
+    },
+    "wait-what": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/productivity/wait-what",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:b031df723fdbe739310b7d65b432fc817b058ccc113347dd45403212f642f291",
+        "metadata": "sha256:b41faadf741d51e4ea184148b2d1854d93f947aaf754c7844f70a00f04194999"
+      }
+    },
+    "wayfinder": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/wayfinder",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:5f611b83355d2e34496e68d494940686ac0372ee25445a3ba2506fb4fdce03bd",
+        "metadata": "sha256:88bc81a11a6d52ac67aeaa76b8b619e387020d47c5133a4dd4927fd15c4ad073"
+      }
+    },
+    "wizard": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/engineering/wizard",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:2f3478c604048ca15297fa8e9bdcefcfd17a629ad483a1612d32c9f53491ced4",
+        "metadata": "sha256:98f44d682d58e262f160dc59a8befc365e0aa65820dd0261864af26aa8e59d83"
+      }
+    },
+    "writing-for-agents": {
+      "categoryId": "external",
+      "source": {
+        "id": "mattpocock",
+        "path": "skills/productivity/writing-for-agents",
+        "revision": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf"
+      },
+      "hashes": {
+        "payload": "sha256:6bc117742769db6487ba862c543151cf6808570ac7fbae436fcc855b8df10e9e",
+        "metadata": "sha256:eacb24b2a618cfb81dacb0416f4fdd75ddf3a8060f8ddb99aae1b1e301907e4b"
+      }
+    },
+    "check-release": {
+      "categoryId": "processes",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/check-release",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:77fdb7bad6f1f74e5767b42a5c55ccfe2c2bd8187100cbf85063afc6b2a4599c",
+        "metadata": null
+      }
+    },
+    "clean-worktrees": {
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/clean-worktrees",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:79aaeddc0aff08d0c0b5da4a087c87a54fc39939578ccacfdce277fd4bfe4c88",
+        "metadata": "sha256:a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94"
+      }
+    },
+    "commit": {
+      "categoryId": "processes",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/commit",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:608d60ec6bbe906d60fe9ebf17299fc8ca4393e4fcdec22fd034e5fbdbbaa77b",
+        "metadata": "sha256:3971271b046629c31588dbf0b9f87e22c9b860c8c2f269c401b6395717ccd8aa"
+      }
+    },
+    "debug": {
+      "categoryId": "processes",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/debug",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:a5a972e8e3807901f6178b7f87e6563382ee6cf33359a8098ee57799f311d305",
+        "metadata": null
+      }
+    },
+    "deliver-to": {
+      "categoryId": "processes",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/deliver-to",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:394ca976cffc27446c18548b4337db8c82e5ff93a9c55d0c14b4342ff024cd94",
+        "metadata": null
+      }
+    },
+    "design-tests": {
+      "categoryId": "processes",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/design-tests",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:b9e605e76db7960e2c170eee4cb37a4e8e90544c49af03d91acafb86b23cf94c",
+        "metadata": null
+      }
+    },
+    "investigate": {
+      "categoryId": "processes",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/investigate",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:7857241476c9ff1a3e5691fa4f9fc7e4b708e1eed5617a5e26f6a5e028ee2331",
+        "metadata": null
+      }
+    },
+    "organize-code": {
+      "categoryId": "processes",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/organize-code",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:7bdd9ddfdda6b33e6291a4e91ed6319ff386e3733a45ea011cfa90d893341eb9",
+        "metadata": null
+      }
+    },
+    "review": {
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/review",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:faddd1a2be56572d54a7cdb31154ba7122f5d6a06f75e3dda7331059f9432e70",
+        "metadata": "sha256:3a8c1e5f8427ac7d596945202879ba9d9477dcf4431267b04a089a3e5f512c24"
+      }
+    },
+    "review-compatibility": {
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/review-compatibility",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:052c36e41248b3105dbfdbb1ef150a330964670b480a9bd9be4419f180148198",
+        "metadata": null
+      }
+    },
+    "review-delivery": {
+      "categoryId": "reviews",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/review-delivery",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:d32fba10ffbe7b4ebc35330a951674aa1d61074b69d658b5d533eb9e95d060da",
+        "metadata": null
+      }
+    },
+    "review-docs": {
+      "categoryId": "reviews",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/review-docs",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:ef9c4f7b95e242b593f244715a043d8c45c312b3adfafbf6d76ce3ac3ce5590d",
+        "metadata": "sha256:c4a24ea17a4c692cd57f0f73e0bd19c4a39bdc631342037bf0944d7d8cd2abfa"
+      }
+    },
+    "review-tests": {
+      "categoryId": "reviews",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/review-tests",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:d29a9f0907a191e4c6589fcc46c2652a88b61277e17b354555bd88481bad8594",
+        "metadata": null
+      }
+    },
+    "setup-workflows": {
+      "categoryId": "processes",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/setup-workflows",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:83102c16d5c4c4f5243b89c8502bb693f49874afe9cac06fcc4b91557cd608a8",
+        "metadata": "sha256:8694d1d7edffea315c8c05a9085ef5671e8b21f367b9df4b7f878d1670e31204"
+      }
+    },
+    "verify-changes": {
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/verify-changes",
+        "revision": "1218b7d8bc79ad09953c4c74c2edf745542019e7"
+      },
+      "hashes": {
+        "payload": "sha256:0753fb51ab15f5a82df9de12f492fd7623df286461f7367f2e6e212182a2ec03",
+        "metadata": null
+      }
+    },
+    "lplan": {
+      "categoryId": "external",
+      "source": {
+        "id": "lucasmeijer",
+        "path": "skills/lplan",
+        "revision": "fef030e782c9acc4304d5bbbf185610fb03f0bd9"
+      },
+      "hashes": {
+        "payload": "sha256:c0c5d8de76113f061f565cec854d88da651d7c7080f86427aad40dfc4793c6c9",
+        "metadata": null
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+id: mail
+name: Mail delivery
+path: services/mail
+role: worker
+groups: [travel, editorial]
+description: Delivers reservation and newsletter messages.

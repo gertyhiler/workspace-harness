@@ -1,0 +1,7 @@
+version: 1
+id: studio
+name: Example Studio
+default_group: travel
+worktrees: .worktrees
+instructions:
+  - .workspace-harness/instructions/common.md
