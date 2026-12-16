@@ -258,7 +258,7 @@ func Load(dir, root string) (*Map, error) {
 				return fmt.Errorf("%s: %w", p, e)
 			}
 			key := Fold(project.Path)
-			if paths[key] || !ValidID(project.Role) || project.Description == "" || len(project.Groups) == 0 || !Unique(project.Groups) || !Unique(project.Dependencies) {
+			if strings.Split(key, "/")[0] == ".workspace-harness" || slices.Contains(strings.Split(key, "/"), ".git") || paths[key] || !ValidID(project.Role) || project.Description == "" || len(project.Groups) == 0 || !Unique(project.Groups) || !Unique(project.Dependencies) {
 				return fmt.Errorf("%s: invalid project or duplicate path", p)
 			}
 			if _, e := Resolve(root, project.Path); e != nil {

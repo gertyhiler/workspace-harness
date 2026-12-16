@@ -13,12 +13,12 @@ import (
 	"strings"
 )
 
-const Version = "0.3.0"
+const Version = "0.4.0"
 
 type Options struct {
-	Cwd, Group, Rollback      string
-	JSON, Apply, Reverse, Dry bool
-	Args                      []string
+	Cwd, Group, Rollback               string
+	JSON, Apply, Reverse, Dry, Refresh bool
+	Args                               []string
 }
 type Result struct {
 	Version   int      `json:"version"`
@@ -62,6 +62,8 @@ func parse(args []string) (Options, error) {
 			}
 		case "--json":
 			o.JSON = true
+		case "--refresh":
+			o.Refresh = true
 		case "--reverse":
 			o.Reverse = true
 		case "--apply":
@@ -82,7 +84,7 @@ func parse(args []string) (Options, error) {
 }
 func Run(args []string) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nOptions: --cwd PATH --group ID --json")
+		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nOptions: --cwd PATH --group ID --json")
 		return 0
 	}
 	if args[0] == "--version" {
@@ -143,6 +145,12 @@ func execute(o Options) Result {
 	if len(a) == 0 {
 		return bad
 	}
+	if o.Refresh && a[0] != "schedule" {
+		return bad
+	}
+	if len(a) == 3 && (a[0] == "clone" || a[0] == "attach" && model.SafeOrigin(a[1])) {
+		return team(a[1], a[2], a[0] == "clone")
+	}
 	if a[0] == "fingerprint" && len(a) == 2 {
 		f, e := readSource(a[1])
 		if e != nil {
@@ -199,6 +207,20 @@ func (s *Session) query(o Options, bad Result) Result {
 		group = matches[0]
 	}
 	switch a[0] {
+	case "maintenance":
+		if len(a) != 2 {
+			return bad
+		}
+		return s.maintenance(a[1])
+	case "schedule":
+		return s.schedule(o)
+	case "bootstrap", "refresh":
+		return s.transfer(o)
+	case "doctor":
+		if len(a) != 1 {
+			return bad
+		}
+		return s.doctor()
 	case "sync":
 		if len(a) != 1 {
 			return bad
@@ -233,6 +255,20 @@ func (s *Session) query(o Options, bad Result) Result {
 			return bad
 		}
 		matches := s.M.Match(a[1], group, s.Current)
+		if len(matches) == 0 && a[0] == "resolve" && group == "" {
+			var selected string
+			for id, g := range s.M.Groups {
+				if g.Matches(model.Fold(a[1])) {
+					if selected != "" {
+						return result("ambiguous group", 4)
+					}
+					selected = id
+				}
+			}
+			if selected != "" {
+				return s.context(model.Project{}, selected, false)
+			}
+		}
 		if len(matches) == 0 {
 			return result("no match", 3)
 		}
