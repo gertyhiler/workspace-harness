@@ -27,4 +27,6 @@ See [decisions](docs/adr/README.md) and [verification](docs/TESTING.md).
 
 ## Implementation status
 
-The 0.1–0.5 features are available in the local early-access candidate. See [verification evidence and remaining gates](docs/TESTING.md#local-05-candidate-evidence). Native Windows execution, live scheduler lifecycle and pilot acceptance remain open. No release or pilot activation is implied.
+The 0.1–0.6 features are available in the local early-access candidate. See [verification evidence and remaining gates](docs/TESTING.md#local-05-candidate-evidence). The daily primary checkout job has run on macOS and Linux. Operator acceptance remains open.
+
+**Windows: unverified at runtime.** The CLI and Go test binary cross-compile for Windows amd64. Native navigation, path handling, hooks, worktrees and Task Scheduler remain on the roadmap until a Windows test host is available. Cross-compilation alone does not establish support. Native verification is deferred and does not block the current early-access pilots.
