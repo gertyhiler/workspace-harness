@@ -1,0 +1,336 @@
+package app
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/gertyhiler/workspace-harness/internal/model"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+)
+
+const Version = "0.1.0"
+
+type Options struct {
+	Cwd, Group, Rollback      string
+	JSON, Apply, Reverse, Dry bool
+	Args                      []string
+}
+type Result struct {
+	Version   int      `json:"version"`
+	Status    string   `json:"status"`
+	Workspace string   `json:"workspace"`
+	Items     []Item   `json:"items"`
+	Warnings  []string `json:"warnings"`
+	Code      int      `json:"-"`
+}
+
+func result(status string, code int, items ...Item) Result {
+	if items == nil {
+		items = []Item{}
+	}
+	return Result{1, status, "", items, []string{}, code}
+}
+func fail(code int, e error) Result {
+	r := result("error", code)
+	r.Warnings = []string{e.Error()}
+	return r
+}
+func ok(items ...Item) Result { return result("ok", 0, items...) }
+func parse(args []string) (Options, error) {
+	var o Options
+	o.Cwd = "."
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch a {
+		case "--cwd", "--group", "--rollback":
+			i++
+			if i == len(args) {
+				return o, errors.New("missing option value")
+			}
+			switch a {
+			case "--cwd":
+				o.Cwd = args[i]
+			case "--group":
+				o.Group = args[i]
+			case "--rollback":
+				o.Rollback = args[i]
+			}
+		case "--json":
+			o.JSON = true
+		case "--reverse":
+			o.Reverse = true
+		case "--apply":
+			o.Apply = true
+		case "--dry-run":
+			o.Dry = true
+		default:
+			if strings.HasPrefix(a, "-") {
+				return o, errors.New("unknown flag")
+			}
+			o.Args = append(o.Args, a)
+		}
+	}
+	if o.Dry && o.Apply {
+		return o, errors.New("conflicting flags")
+	}
+	return o, nil
+}
+func Run(args []string) int {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
+		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] | resolve QUERY | dependencies ID [--reverse]\nOptions: --cwd PATH --group ID --json")
+		return 0
+	}
+	if args[0] == "--version" {
+		fmt.Println(Version)
+		return 0
+	}
+	o, e := parse(args)
+	var r Result
+	if e != nil {
+		r = fail(2, e)
+	} else {
+		r = execute(o)
+	}
+	if o.JSON || slices.Contains(args, "--json") {
+		json.NewEncoder(os.Stdout).Encode(r)
+	} else {
+		if r.Workspace != "" {
+			fmt.Println("#", r.Workspace, "·", r.Status)
+		}
+		for _, i := range r.Items {
+			fmt.Println(line(i))
+		}
+		for _, w := range r.Warnings {
+			fmt.Fprintln(os.Stderr, w)
+		}
+	}
+	return r.Code
+}
+func line(i Item) string {
+	var keys []string
+	for k := range i {
+		if k != "id" {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	s := "-"
+	if id, ok := i["id"]; ok {
+		s += " " + fmt.Sprint(id)
+	}
+	for _, k := range keys {
+		s += " " + k + "=" + strings.Join(strings.Fields(fmt.Sprint(i[k])), " ")
+	}
+	return s
+}
+func execute(o Options) Result {
+	a := o.Args
+	bad := fail(2, errors.New("invalid command or arguments, see wh help"))
+	if len(a) == 0 {
+		return bad
+	}
+	if a[0] == "init" || a[0] == "attach" {
+		var id string
+		var e error
+		switch {
+		case a[0] == "init" && len(a) == 2:
+			id, e = initMap(a[1])
+		case a[0] == "attach" && len(a) == 3:
+			id, e = bind(a[1], a[2])
+		default:
+			return bad
+		}
+		if e != nil {
+			return fail(2, e)
+		}
+		return ok(Item{"id": id, "operation": a[0]})
+	}
+	s, e := openSession(o.Cwd)
+	if e != nil {
+		if e == fs.ErrNotExist {
+			return result("outside", 3)
+		}
+		return fail(2, e)
+	}
+	r := s.query(o, bad)
+	r.Workspace = s.M.ID
+	return r
+}
+func (s *Session) query(o Options, bad Result) Result {
+	a := o.Args
+	group := s.Group
+	if o.Group != "" {
+		var matches []string
+		for id, g := range s.M.Groups {
+			if g.Matches(model.Fold(o.Group)) {
+				matches = append(matches, id)
+			}
+		}
+		if len(matches) == 0 {
+			return result("unknown group", 3)
+		}
+		if len(matches) > 1 {
+			return result("ambiguous group", 4)
+		}
+		group = matches[0]
+	}
+	switch a[0] {
+	case "scan", "discover":
+		if len(a) != 1 {
+			return bad
+		}
+		items, e := s.scan(a[0] == "scan")
+		if e != nil {
+			return fail(1, e)
+		}
+		return ok(items...)
+	case "projects":
+		var items []Item
+		for _, p := range s.M.Projects {
+			if group == "" || s.M.Member(p, group) {
+				items = append(items, s.item(p))
+			}
+		}
+		return ok(items...)
+	case "context", "resolve", "dependencies":
+		if len(a) == 1 && a[0] == "context" {
+			cur := s.Current
+			if o.Group != "" {
+				cur = model.Project{}
+			}
+			return s.context(cur, group, false)
+		}
+		if len(a) != 2 {
+			return bad
+		}
+		matches := s.M.Match(a[1], group, s.Current)
+		if len(matches) == 0 {
+			return result("no match", 3)
+		}
+		if len(matches) > 1 {
+			var items []Item
+			for _, v := range matches {
+				items = append(items, s.item(v))
+			}
+			return result("ambiguous", 4, items...)
+		}
+		p := matches[0]
+		if a[0] == "context" {
+			return s.context(p, group, false)
+		}
+		if a[0] == "resolve" {
+			return ok(s.item(p))
+		}
+		return ok(s.neighbors(p, o.Reverse)...)
+	}
+	return bad
+}
+func (s *Session) item(p model.Project) Item {
+	path := s.path(p)
+	active := path
+	if p.ID == s.Current.ID {
+		active = s.Active
+	}
+	return Item{"id": p.ID, "name": p.Name, "description": p.Description, "path": active, "canonical": path, "role": p.Role, "groups": p.Groups, "exists": directory(active)}
+}
+func (s *Session) neighbors(p model.Project, reverse bool) []Item {
+	var items []Item
+	for _, v := range s.M.Projects {
+		a, b := p, v
+		if reverse {
+			a, b = b, a
+		}
+		if slices.Contains(a.Dependencies, b.ID) {
+			items = append(items, s.item(v))
+		}
+	}
+	return items
+}
+func (s *Session) context(p model.Project, group string, start bool) Result {
+	m := s.M
+	root := Item{"id": m.ID, "name": m.Name, "root": s.Root, "default_group": m.Default}
+	if m.Worktrees != "" {
+		root["worktrees"] = filepath.Join(s.Root, m.Worktrees)
+	}
+	items := []Item{root}
+	seen := map[string]bool{}
+	add := func(v model.Entry) {
+		for _, pointer := range v.Instructions {
+			path := filepath.Join(s.Root, pointer)
+			if !seen[path] && s.allowed(path) {
+				items = append(items, Item{"instructions": path})
+				seen[path] = true
+			}
+		}
+		if !start {
+			for _, link := range v.Knowledge {
+				target := link.URL
+				if link.Path != "" {
+					target = filepath.Join(s.Root, link.Path)
+					if !s.allowed(target) {
+						continue
+					}
+				}
+				items = append(items, Item{"knowledge": link.Title, "source": target})
+			}
+		}
+	}
+	add(m.Entry)
+	var groups []string
+	if p.ID != "" {
+		groups = p.Groups
+	} else if group != "" {
+		groups = []string{group}
+	}
+	for _, id := range groups {
+		var chain []model.Group
+		for ; id != ""; id = m.Groups[id].Parent {
+			chain = append(chain, m.Groups[id])
+		}
+		slices.Reverse(chain)
+		for _, g := range chain {
+			add(g.Entry)
+		}
+	}
+	if p.ID != "" {
+		item := s.item(p)
+		active := item["path"].(string)
+		item["current"] = true
+		item["git"] = facts(active, !start)
+		items = append(items, item)
+		add(p.Entry)
+		for _, rel := range []string{"AGENTS.md", ".agents/AGENTS.md"} {
+			if f, e := model.Resolve(active, rel); e == nil && exists(f) && !seen[f] {
+				items = append(items, Item{"instructions": f})
+				seen[f] = true
+			}
+		}
+		items = append(items, s.neighbors(p, false)...)
+	} else {
+		var ids []string
+		for k := range m.Groups {
+			ids = append(ids, k)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			g := m.Groups[id]
+			if group != "" && group != id && group != g.Parent {
+				continue
+			}
+			items = append(items, Item{"id": id, "group": g.Name, "aliases": g.Aliases, "default_project": g.Default})
+		}
+		for _, v := range m.Projects {
+			if group == "" || m.Member(v, group) {
+				i := s.item(v)
+				i["aliases"] = v.Aliases
+				items = append(items, i)
+			}
+		}
+	}
+	return ok(items...)
+}
