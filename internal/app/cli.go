@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 type Options struct {
 	Cwd, Group, Rollback      string
@@ -82,11 +82,17 @@ func parse(args []string) (Options, error) {
 }
 func Run(args []string) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] | resolve QUERY | dependencies ID [--reverse]\nOptions: --cwd PATH --group ID --json")
+		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nOptions: --cwd PATH --group ID --json")
 		return 0
 	}
 	if args[0] == "--version" {
 		fmt.Println(Version)
+		return 0
+	}
+	if args[0] == "hook" {
+		if len(args) == 2 {
+			hook(args[1], os.Stdin, os.Stdout)
+		}
 		return 0
 	}
 	o, e := parse(args)
@@ -133,6 +139,9 @@ func execute(o Options) Result {
 	bad := fail(2, errors.New("invalid command or arguments, see wh help"))
 	if len(a) == 0 {
 		return bad
+	}
+	if a[0] == "adapter" {
+		return adapter(o)
 	}
 	if a[0] == "init" || a[0] == "attach" {
 		var id string
