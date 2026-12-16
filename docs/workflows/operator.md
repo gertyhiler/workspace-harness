@@ -1,6 +1,32 @@
-# Operator guide · 0.5.0
+# Operator guide · 0.6.0
 
 Build with Go 1.25+ and have Git on PATH. Use a stable binary location before installing hooks. Keep a separate Git repository for each shared map. Check the [format](../spec/config.md) and review source, paths, knowledge pointers and origins before binding it. Separate copies can be bound to different roots. Only the innermost registered root applies.
+
+## Install the CLI
+
+Download the archive for your operating system and CPU from [v0.6.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.6.0) along with `SHA256SUMS`. Use amd64 for Intel or AMD x86-64 and arm64 for Apple Silicon or Linux ARM64. The archives contain an unsigned binary, the MIT license and a synthetic studio example. Git is required for repository operations. No hooks or schedules are installed by extracting the archive.
+
+For example, on Apple Silicon run these commands in the download directory after checking that the destination does not contain another `wh` installation.
+
+```sh
+archive=wh_0.6.0_darwin_arm64.tar.gz
+grep "  $archive$" SHA256SUMS | shasum -a 256 -c - &&
+  mkdir -p wh-demo && tar -xzf "$archive" -C wh-demo &&
+  mkdir -p "$HOME/.local/bin" &&
+  install -m 755 wh-demo/wh "$HOME/.local/bin/wh"
+"$HOME/.local/bin/wh" --version
+```
+
+On Linux select the matching Linux archive and use `sha256sum -c -`. For Windows amd64 compare `Get-FileHash .\wh_0.6.0_windows_amd64.zip -Algorithm SHA256` with the matching line in SHA256SUMS before extracting. The Windows build is experimental. Client integration and Task Scheduler have not been verified on Windows.
+
+To try the extracted example on macOS or Linux, change to the extracted directory and run:
+
+```sh
+export WH_HOME="$(mktemp -d)"
+./wh attach examples/studio/.workspace-harness examples/studio
+./wh resolve booking --cwd examples/studio
+unset WH_HOME
+```
 
 ## Try it without client changes
 

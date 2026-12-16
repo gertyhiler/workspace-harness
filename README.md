@@ -2,7 +2,7 @@
 
 Open a chat in a workspace with two hundred repositories. Ask “Which backend handles reservations?” The agent should know where to look, which checkout it is reading and how to prove the answer.
 
-**0.6.0 · local early access.** Build from source. [Try the CLI](docs/workflows/operator.md) · [Install skills](docs/agents/README.md) · [Verification limits](docs/TESTING.md) · [Русская версия](README.ru.md)
+**[v0.6.0 · Early Access](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.6.0)** · [Download and verify](docs/workflows/operator.md#install-the-cli). [Try the CLI](docs/workflows/operator.md) · [Install skills](docs/agents/README.md) · [Verification limits](docs/TESTING.md) · [Русская версия](README.ru.md)
 
 Workspace Harness (WH) is an independent, offline-first Go CLI for navigating multiple workspaces and preparing the agent environment for each one. One integration per client serves every registered workspace. Existing repositories can stay untouched.
 
