@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const Version = "0.5.0"
+const Version = "0.6.0"
 
 type Options struct {
 	Cwd, Group, Rollback                        string
@@ -86,7 +86,7 @@ func parse(args []string) (Options, error) {
 }
 func Run(args []string) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] [--startup] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nOptions: --cwd PATH --group ID --json")
+		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] [--startup] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
 		return 0
 	}
 	if args[0] == "--version" {
@@ -147,13 +147,16 @@ func execute(o Options) Result {
 	if len(a) == 0 {
 		return bad
 	}
-	if o.Startup && (a[0] != "context" || len(a) != 1) || o.Dry && !slices.Contains([]string{"sync", "adapter", "schedule", "bootstrap", "refresh"}, a[0]) ||
-		o.Apply && !slices.Contains([]string{"adapter", "schedule", "bootstrap", "refresh", "sync"}, a[0]) ||
+	if o.Startup && (a[0] != "context" || len(a) != 1) || o.Dry && !slices.Contains([]string{"main", "sync", "adapter", "schedule", "bootstrap", "refresh"}, a[0]) ||
+		o.Apply && !slices.Contains([]string{"main", "adapter", "schedule", "bootstrap", "refresh", "sync"}, a[0]) ||
 		o.Rollback != "" && a[0] != "sync" ||
 		o.Group != "" && !slices.Contains([]string{"projects", "resolve", "dependencies", "context"}, a[0]) ||
 		o.Reverse && a[0] != "dependencies" ||
 		o.Refresh && (a[0] != "schedule" || len(a) != 2 || a[1] != "install") {
 		return bad
+	}
+	if a[0] == "main" || a[0] == "maintenance" && len(a) == 2 && strings.HasPrefix(a[1], "main-") {
+		return mainCommand(o)
 	}
 	if len(a) == 3 && (a[0] == "clone" || a[0] == "attach" && model.SafeOrigin(a[1])) {
 		return team(a[1], a[2], a[0] == "clone")
@@ -323,6 +326,9 @@ func (s *Session) context(p model.Project, group string, start bool) Result {
 	root := Item{"id": m.ID, "name": m.Name, "root": s.Root, "default_group": m.Default}
 	if m.Worktrees != "" {
 		root["worktrees"] = filepath.Join(s.Root, m.Worktrees)
+	}
+	if w := s.mainWarnings(p); len(w) > 0 {
+		root["main_warnings"] = w
 	}
 	items := []Item{root}
 	seen := map[string]bool{}

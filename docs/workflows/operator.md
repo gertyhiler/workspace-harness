@@ -63,3 +63,9 @@ capabilities:
 5. Use `wh sync --rollback ID` in the same scope to revert the latest unchanged managed transaction. On drift, compare manually and preserve user edits. To retire a capability remove the request, preview and sync each affected scope. Remove scheduled jobs and hooks before retiring a binding. Back up the registry before manually removing its entry.
 
 Review the [pilot protocol](pilots.md) before activating any real workspace.
+
+## Keep primary checkouts current
+
+Use trusted repositories only. Keep task branches and edits in linked worktrees. Run `wh main pin /absolute/path/to/first /absolute/path/to/second`, inspect the full list and repeat with `--apply`. Optionally prepare a private, trusted `main.gitconfig` alongside the bindings before pinning for fetch-only credential helper selection. Its digest is pinned too. Never store credentials there. Use the normal user configuration paths visible to the scheduler.
+
+Review `wh main all --json`, then use `wh main all --apply` during an idle period. Verify each row. Resolve divergence, blocked files or missing access manually. Use `wh main install --apply` for daily maintenance. Run `wh main remove --apply` before changing the list or removing the binary. Deleting the local main policy after removal disables inspections and startup warnings. Removing the schedule does not undo fast-forwards.

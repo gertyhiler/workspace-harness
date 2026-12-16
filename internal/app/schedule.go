@@ -81,6 +81,9 @@ func (s *Session) schedule(o Options) Result {
 	if len(o.Args) != 2 || o.Args[1] != "install" && o.Args[1] != "remove" {
 		return fail(2, errors.New("schedule install|remove"))
 	}
+	return scheduleJob(o, "wh-"+key(s.Root), s.Root, s.M.Digest, s.schedulePath())
+}
+func scheduleJob(o Options, name, root, token, path string) Result {
 	exe, e := os.Executable()
 	if e != nil {
 		return fail(1, e)
@@ -89,11 +92,11 @@ func (s *Session) schedule(o Options) Result {
 	if runtime.GOOS == "linux" {
 		base = filepath.Dir(location("config"))
 	}
-	if strings.ContainsAny(s.Root+exe+base, "\r\n") {
+	if strings.ContainsAny(root+exe+base, "\r\n") {
 		return fail(2, errors.New("unsupported path"))
 	}
-	name := "wh-" + key(s.Root)
-	rec := scheduleRecord{s.M.Digest, exe, o.Refresh, renderJob(runtime.GOOS, name, exe, s.Root, s.M.Digest, base)}
+
+	rec := scheduleRecord{token, exe, o.Refresh, renderJob(runtime.GOOS, name, exe, root, token, base)}
 	if len(rec.Job.Start) == 0 {
 		return fail(2, errors.New("unsupported scheduler"))
 	}
@@ -104,14 +107,14 @@ func (s *Session) schedule(o Options) Result {
 		}
 		defer unlock()
 	}
-	if o.Args[1] == "remove" && exists(s.schedulePath()) {
+	if o.Args[1] == "remove" && exists(path) {
 		var saved scheduleRecord
-		if read(s.schedulePath(), &saved) != nil || !reflect.DeepEqual(saved.Job, renderJob(runtime.GOOS, name, saved.Executable, s.Root, saved.Token, base)) {
+		if read(path, &saved) != nil || !reflect.DeepEqual(saved.Job, renderJob(runtime.GOOS, name, saved.Executable, root, saved.Token, base)) {
 			return fail(5, errors.New("unexpected scheduler receipt"))
 		}
 		rec = saved
 	}
-	return manage(s.schedulePath(), rec, o.Args[1] == "install", o.Apply, func(command []string) error { return exec.Command(command[0], command[1:]...).Run() })
+	return manage(path, rec, o.Args[1] == "install", o.Apply, func(command []string) error { return exec.Command(command[0], command[1:]...).Run() })
 }
 func manage(path string, r scheduleRecord, install, apply bool, run func([]string) error) Result {
 	if exists(path) == install {

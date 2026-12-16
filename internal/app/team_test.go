@@ -9,6 +9,8 @@ import (
 )
 
 func TestTeam(t *testing.T) {
+	t.Setenv("OPENCODE_CONFIG_DIR", filepath.Join(t.TempDir(), "opencode"))
+	t.Setenv("CODEX_HOME", filepath.Join(t.TempDir(), "codex"))
 	dir := t.TempDir()
 	t.Setenv("WH_HOME", filepath.Join(dir, "home"))
 	src := filepath.Join(dir, "remote")

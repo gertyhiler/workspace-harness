@@ -14,6 +14,9 @@ import (
 )
 
 func transport(dir string, args ...string) error {
+	return gitTransfer(dir, true, args...)
+}
+func gitTransfer(dir string, skipSmudge bool, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	disabled := filepath.Join(location("state"), "no-hooks")
@@ -21,7 +24,10 @@ func transport(dir string, args ...string) error {
 		return errors.New("unexpected hooks directory")
 	}
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.hooksPath=" + disabled, "-c", "submodule.recurse=false", "-c", "fetch.recurseSubmodules=false", "-c", "http.followRedirects=false"}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_LFS_SKIP_SMUDGE=1")
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if skipSmudge {
+		cmd.Env = append(cmd.Env, "GIT_LFS_SKIP_SMUDGE=1")
+	}
 	cmd.Env = slices.DeleteFunc(cmd.Env, func(v string) bool {
 		return strings.HasPrefix(v, "GIT_DIR=") || strings.HasPrefix(v, "GIT_WORK_TREE=") || strings.HasPrefix(v, "GIT_COMMON_DIR=") || strings.HasPrefix(v, "GIT_INDEX_FILE=")
 	})
