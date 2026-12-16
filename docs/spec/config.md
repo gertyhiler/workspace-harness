@@ -1,6 +1,6 @@
-# Map format v1 · draft
+# Map format v1
 
-A workspace has a local binding and a portable map. The schema documents in [schemas](../../schemas/README.md) cover the first offline slice. Later provider and capability configuration needs a separate schema review before it becomes writable. Unknown keys fail validation.
+A workspace has a local binding and a portable map. The schema documents in [schemas](../../schemas/README.md) cover the first offline slice. Optional capabilities.yaml describes [profile requests](../workflows/operator.md). Project origin accepts a credential-free HTTPS URL. Unknown keys fail validation.
 
 ## Layout and binding
 
@@ -24,7 +24,9 @@ Append `workspace-harness` to each base. Honor absolute [XDG overrides](https://
 - **Every portable path is relative to the workspace root**, including references inside nested YAML files. Use slash separators. Reject absolute, drive-qualified, UNC, home, environment substitution, empty, dot and traversal segments. Resolve symlinks and junctions before access. Reject escapes, including through an existing parent of a missing path. External linked worktrees need independent Git identity proof.
 - Knowledge entries have a title and exactly one path or credential-free HTTPS URL. They may attach to any scope. Keep the source in its owning repository, vault or documentation service. No copying or startup fetch. Optional shared notes may live under `.workspace-harness/knowledge/`.
 
-## Precedence
+## Precedence targets
+
+0.5 resolves group and project membership, references and defaults. Personal alias overlays, automatic rename detection and permission merging remain design targets.
 
 Workspace defaults → ancestor groups → selected group → project → personal preferences. A local preference may narrow permissions. Restrictions accumulate across all applicable groups. A conflict requiring a choice produces candidates, never arbitrary file-order precedence. A personal alias cannot bypass an isolation boundary. Team config cannot install executable extensions or relax machine policy.
 

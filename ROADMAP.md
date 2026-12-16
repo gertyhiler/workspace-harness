@@ -10,6 +10,7 @@ Milestones describe capability gates, not release dates. Each row includes all e
 | 0.3.0 | Skills, MCP and roles, SkillsX bridge, drift detection and scoped sync | Compare desired, installed and client-visible inventory. Exercise conflicting pins, missing adapter, rollback, user edits, no cross-workspace leakage and empty second diff. |
 | 0.4.0 | Team clone/bootstrap, remote attach, doctor, refresh and optional scheduling | Recreate a clean machine from a synthetic remote, preserve dirty and existing checkouts, diagnose partial failure, uninstall schedules on each OS. |
 | 0.5.0 | Bundled init, onboard, audit and update skills plus contributor and operator guides | Install with SkillsX into a disposable consumer. Rehearse manual and agent routes. Review generated diffs against the gold map. Run [pilot protocol](docs/workflows/pilots.md). |
+| 0.6.0 | Opt-in primary checkout maintenance and offline dependency warnings | Verify fast-forward safety, identity checks, scheduler receipts and preservation of local changes. |
 | 1.0.0 | Stable formats, migration guide, reproducible examples, packaging and support matrix | Resolve pilot findings, obtain operator acceptance, document rollback and compatibility, test signed or checksummed release artifacts on clean machines. |
 
 ## Release track
@@ -23,3 +24,9 @@ Target GitHub Releases for versioned archives and checksums, then Homebrew and W
 - Claude Code, Orca and an MCP facade over the same query logic after adapter evidence. No duplicate resolver.
 
 See [decisions](docs/adr/README.md) and [verification](docs/TESTING.md).
+
+## Implementation status
+
+The 0.1–0.6 features are included in the 0.6.0 early-access release. See [verification evidence and remaining gates](docs/TESTING.md#local-05-candidate-evidence). The daily primary checkout job has run on macOS and Linux. Operator acceptance remains open.
+
+**Windows: end-to-end operation unverified.** GitHub Actions has run the Go tests and build on Windows. The downloadable Windows amd64 CLI, agent integration and Task Scheduler lifecycle still need a native operator trial. This remains on the roadmap and does not block early access.

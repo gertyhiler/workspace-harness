@@ -1,4 +1,4 @@
-"""Stage 0 checks for trusted contributor fixtures, not the production loader."""
+"""Contributor checks for trusted contributor fixtures, not the production loader."""
 import json
 import os
 from pathlib import Path
@@ -90,7 +90,7 @@ def sources():
     for name in ("README.md", "README.ru.md", "LICENSE",
                  "ROADMAP.md", "SECURITY.md", "CONTRIBUTING.md"):
         yield ROOT / name
-    for area in ("docs", "schemas", "examples/studio"):
+    for area in ("docs", "schemas", "examples/studio", "skills"):
         for p in sorted((ROOT / area).rglob("*")):
             require(not p.is_symlink(), "unexpected symlink")
             if p.is_file() and p.suffix in {".md", ".json", ".yaml"}:
@@ -130,7 +130,7 @@ def main(action):
         exe = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         if not exe.is_file() or subprocess.call([str(exe), "-c", "import yaml, jsonschema"]):
             raise SystemExit("Missing dependencies. Run make setup.")
-        print("Stage 0 environment ready")
+        print("Contributor environment ready")
     elif action == "dev":
         for item in validate(fixture()).values():
             print(item["id"], item["path"], item["description"])
@@ -141,7 +141,8 @@ def main(action):
     elif action == "build":
         build()
     elif action == "clean":
-        ARCHIVE.unlink(missing_ok=True)
+        for name in ("spec.zip", "wh", "wh.exe", "linux-tests", "tests.exe", "wh-linux"):
+            (ARCHIVE.parent / name).unlink(missing_ok=True)
     elif action in {"check", "test", "verify"}:
         if action != "test":
             check()

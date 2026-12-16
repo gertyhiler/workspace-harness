@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "enum": [
+              "codex",
+              "opencode"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "skill",
+              "role",
+              "mcp"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9._+-]+$"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^(workspace|(group|project):[a-z][a-z0-9-]*)$"
+            }
+          }
+        },
+        "required": [
+          "client",
+          "kind",
+          "id",
+          "version",
+          "targets"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "capabilities"
+  ],
+  "additionalProperties": false
+}

@@ -1,10 +1,21 @@
 # Skills and client integration
 
-The first usable CLI must run without an agent. The planned top-level skills directory will ship four packages: workspace-init for first inventory, workspace-onboard for a new project, workspace-audit for drift and workspace-update for a reviewed change. Each invokes CLI operations and explains the manual equivalent. Skills grant no extra authority.
+The CLI runs without an agent. [Bundled skills](../../skills) include four packages. workspace-init for first inventory, workspace-onboard for a new project, workspace-audit for drift and workspace-update for a reviewed change. Each invokes CLI operations and explains the manual equivalent. Skills grant no extra authority.
 
-## Installation design for 0.5
+## Installation with SkillsX 0.2.2
 
-Use [SkillsX](https://github.com/gertyhiler/skillsx) as the recommended installer. In a disposable consumer, initialize its registry if needed. Register the trusted WH repository as a Git source, select a verified release revision, install the desired package from its matching path, then verify the registry and restart the client. This template is for a future release containing those packages.
+Use [SkillsX](https://github.com/gertyhiler/skillsx) as the recommended installer. In a disposable consumer, initialize its registry if needed. Register the trusted WH repository as a Git source, select a verified release revision, install the desired package from its matching path, then verify the registry and restart the client. For a local trial in an empty disposable consumer, copy the reviewed top-level skills directory into packages inside the consumer. Then run the following commands.
+
+```sh
+skillsx init
+skillsx source wh --copy-path packages
+for name in workspace-init workspace-onboard workspace-audit workspace-update; do
+  skillsx install "$name" --source wh --path "$name"
+done
+skillsx verify
+```
+
+For a published source use a separate registry and replace the placeholder with the reviewed commit. This assumes the repository has been published.
 
 ```sh
 skillsx source wh --url https://github.com/gertyhiler/workspace-harness.git --ref main
@@ -24,4 +35,4 @@ npx --yes @gertyhiler/skillsx@0.2.2 verify
 python3 -IB .agents/skills/processes/setup-workflows/scripts/audit.py --root .
 ```
 
-Inspect the source revisions before restoring into a trusted agent environment. Installed packages stay ignored. Before product implementation audit the Go toolchain, probe roles and enforce candidate-specific Git checks. The design package does not establish a complete Project Harness rollout.
+Inspect the source revisions before restoring into a trusted agent environment. Installed packages stay ignored. Before release audit the Go toolchain, probe roles and enforce candidate-specific Git checks. The design package does not establish a complete Project Harness rollout.

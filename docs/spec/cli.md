@@ -1,6 +1,6 @@
-# Proposed CLI · design contract
+# CLI · 0.6.0
 
-These are acceptance targets, not installed commands. Resolve from the current working directory unless `--cwd PATH` is supplied. Human output defaults to compact Markdown. Queries support `--json`. Never require an LLM.
+See [operator guide](../workflows/operator.md) for setup, profile trust and rollback. Resolve from the current working directory unless `--cwd PATH` is supplied. Human output defaults to compact Markdown. Queries support `--json`. Never require an LLM.
 
 | First gate | Command | Effect |
 |---|---|---|
@@ -10,7 +10,7 @@ These are acceptance targets, not installed commands. Resolve from the current w
 | 0.1 | `wh scan` | Rebuild the local index and propose map changes. No tracked writes. |
 | 0.1 | `wh projects` | List the visible catalog. |
 | 0.1 | `wh resolve QUERY [--group ID]` | Match a quoted human term, ID or role. Preserve ties. |
-| 0.1 | `wh context [PROJECT] [--group ID]` | Current view or explicit expansion. No remote I/O. |
+| 0.1 | `wh context [PROJECT] [--group ID]` | Current view or explicit expansion. Use `wh context --startup --json` for a local renderer without status walks or knowledge pointers. The renderer owns its output budget. No remote I/O. |
 | 0.1 | `wh dependencies ID [--reverse]` | Direct neighbors with edge direction. |
 | 0.2 | `wh adapter install CLIENT` / `wh adapter remove CLIENT` | Preview managed integration changes. Apply only with `--apply`. |
 | 0.2 | `wh hook CLIENT` | Read native event on stdin. Output native response or nothing. |
@@ -21,6 +21,8 @@ These are acceptance targets, not installed commands. Resolve from the current w
 | 0.4 | `wh doctor` | Report missing, stale, conflicting and unsupported items without mutation. |
 | 0.4 | `wh refresh [PROJECT]` | Contact approved remotes and update local tracking metadata. |
 | 0.4 | `wh schedule install` / `wh schedule remove` | Explicitly manage local scan and refresh jobs. |
+| 0.3 | `wh fingerprint DIR` | Hash a dedicated local capability payload. |
+| 0.3 | `wh launch CLIENT [ARGS]` | Start a client in its prepared profile. |
 
 ## Query envelope
 
@@ -31,3 +33,10 @@ These are acceptance targets, not installed commands. Resolve from the current w
 Machine output has one JSON document on stdout, stable ordering and no color. Diagnostic text goes to stderr. Each resolved item includes its evidence and native absolute path when known. Include canonical and active paths when different. No secrets or raw environment fields.
 
 Exit codes: 0 success, 1 operational failure, 2 invalid usage or schema, 3 no match, 4 ambiguity, 5 policy or ownership conflict. An optional provider failure can return 0 with a structured warning. The hook translates non-success into bounded host-safe diagnostics or no output and must never prevent opening a chat. Document partial writes and journal ID on failed sync. No fallback from unknown scope to a different workspace.
+
+## Primary checkouts (0.6)
+
+- `wh main pin PATH...` previews a complete replacement allowlist of trusted local primary checkouts. Add `--apply` to persist absolute paths and SHA-256 digests of effective origin URLs in the user configuration directory (`main.json`). Team maps cannot enroll repositories.
+- `wh main` inspects this checkout (including from linked worktrees) or enrolled descendants of a non-repository directory. `wh main all` selects the entire machine. Neither contacts a remote without `--apply`. A completed inspection can return status `warning` with exit 0. Inspect each row for blockers. Missing scope exits 3.
+- Apply fetches only origin main via HTTPS or SSH, without tags or a forced ref update. Only clean main with stable identity, no operation in progress and a strict fast-forward can advance. Git hooks, recursive submodule updates, autostashing and overwriting ignored files are disabled. Failed fetches never authorize an update from a cached ref.
+- `wh main install|remove [--apply]` previews or manages a daily user job. A policy change invalidates its receipt. A successful fetch records a timestamp and revision under local state. Context includes compact `main_warnings` for enrolled current and direct dependency roots. These local observations expire after 25 hours. No network request or update runs on startup. A clean warning list does not certify remote freshness or worktree cleanliness.
