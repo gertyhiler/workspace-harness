@@ -29,4 +29,4 @@ See [decisions](docs/adr/README.md) and [verification](docs/TESTING.md).
 
 The 0.1–0.6 features are included in the 0.6.0 early-access release. See [verification evidence and remaining gates](docs/TESTING.md#local-05-candidate-evidence). The daily primary checkout job has run on macOS and Linux. Operator acceptance remains open.
 
-**Windows: unverified at runtime.** The CLI and Go test binary cross-compile for Windows amd64. Native navigation, path handling, hooks, worktrees and Task Scheduler remain on the roadmap until a Windows test host is available. Cross-compilation alone does not establish support. Native verification is deferred and does not block the current early-access pilots.
+**Windows: end-to-end operation unverified.** GitHub Actions has run the Go tests and build on Windows. The downloadable Windows amd64 CLI, agent integration and Task Scheduler lifecycle still need a native operator trial. This remains on the roadmap and does not block early access.

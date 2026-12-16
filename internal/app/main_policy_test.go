@@ -8,6 +8,9 @@ import (
 )
 
 func TestPrimaryPolicy(t *testing.T) {
+	// launchd stores user jobs under HOME even with an isolated WH_HOME.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	r := fixture(t)
 	src := filepath.Join(t.TempDir(), "origin")
 	write(t, filepath.Join(src, "hello"), "1")
