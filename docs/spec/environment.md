@@ -2,6 +2,8 @@
 
 A session hook supplies context. A separate sync prepares client capabilities before the client reads them. Listing a tool in Markdown does not install it or authorize its use.
 
+See the [implemented subset](../workflows/operator.md). Native inventory checks require separate client probes. The following contract also describes longer-term acceptance criteria.
+
 ## Desired state
 
 Plan one record per client, capability kind, logical ID and target. Record the provider, trusted source, expected version or digest, scope, effective config fingerprint and owning layer. Never fingerprint raw credentials. Compare desired, installed, client-visible and successfully invoked states separately.
@@ -9,7 +11,7 @@ Plan one record per client, capability kind, logical ID and target. Record the p
 - **Workspace** exposes a capability at the root only. **Group** includes explicitly selected group members. **Project** selects one project and its verified worktrees. **Shared** names an explicit set of targets including the root if desired. No implicit global union.
 - **Downward** example: inventory MCP is available at the studio root and reservation service. It stays absent in the editorial project and all other workspaces.
 - **Upward** example: a root triage skill is available from a selected project's pinned registry. Deduplicate only equivalent source, payload and dependencies. Two pins with the same name require an explicit selection or supported namespacing. Preserve project versions. Before following a workflow, resolve the target and read its current instructions and adapter.
-- **SkillsX** installs and verifies skill packages. WH reconciles where they belong. A missing installer degrades only the affected operation. Bundle WH onboarding skills in the WH repository at 0.5. See [installation plan](../agents/README.md).
+- **SkillsX** installs and verifies skill packages. WH reconciles where they belong. A missing installer degrades only the affected operation. Four onboarding skills ship in this checkout. See [installation plan](../agents/README.md).
 - **MCP** records a trusted server identity, executable version, non-secret options and external credential reference. Never promote credentials or make a scoped server global to cover missing native support.
 - **Roles** retain permissions, model selection and user overrides. Never weaken limits because a capability appears in another group.
 

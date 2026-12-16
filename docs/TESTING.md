@@ -1,6 +1,6 @@
 # Verification and benchmarks
 
-Stage 0 runs `make verify` against local documents, schema drafts and a synthetic fixture. `make build` produces a deterministic ZIP for inspection. Passing these does not prove a working resolver. Later gates add Go tests, isolated integration fixtures and client probes.
+Run `make setup verify build` for Go tests, vet, schema checks, contract tests, binary and deterministic specification ZIP. See [operator guide](workflows/operator.md) for disposable use.
 
 ## Required behavioral cases
 
@@ -24,3 +24,23 @@ Compare direct search, L0 plus lookup, and full map injection on identical seede
 Measure routing correctness and false negatives first. Track first correct repository, calls to first relevant code, total calls including delegated work, input tokens, latency and evidence completeness. Test stale and ambiguous cases. A shorter answer with a wrong checkout fails. Report median and p95 over at least 100 warm local startup calls per OS on a 200-repository fixture. Report hardware, cache state and output bytes. Distinguish estimates from measured tokens. The 50 ms and 500–1500 token targets are provisional. Live client timing is a separate metric.
 
 Run native Windows, Linux and macOS jobs. Include spaces, case collisions, Unicode paths, separators and permission failures. Record skipped environments explicitly. [Pilots](workflows/pilots.md) cover human evaluation.
+
+## Local 0.5 candidate evidence
+
+From a built checkout with Git, Go, Python 3.12, Codex CLI 0.178.0, OpenCode 2.5.1, SkillsX 0.2.2 and Docker on PATH:
+
+```sh
+go mod verify
+go test -race ./...
+sh scripts/checks/platforms.sh
+python3 scripts/checks/clients.py dist/wh
+python3 scripts/checks/profiles.py dist/wh
+python3 scripts/checks/rehearsal.py dist/wh
+python3 scripts/checks/benchmark.py dist/wh context 'hook codex'
+```
+
+- On Apple M4 Max, Darwin arm64, Go 1.27.0, 200 synthetic projects without Git, one warm-up and 100 new processes, warm filesystem cache, the root Codex event took 15.79 ms median and 17.10 ms p95. The JSON response was 4,151 bytes. Full context was 51,948 bytes. This measures local startup only. Token use, repository discovery and model performance need separate measurements.
+- Local Go tests run on macOS and as a Linux ARM64 binary in an offline Alpine Git container. Windows amd64 binaries and tests are cross-built. The CI matrix covers native OS runs when triggered. Native Windows execution, other OS latency and CI results are outstanding.
+- Client checks use disposable homes. A loopback model stub captures prompt markers and intentionally rejects the request. The Codex probe skips hook trust prompts only in this test home. OpenCode auxiliary requests can have zero markers. Hook fixtures replay resume and outside-root events. The profile probe checks native Codex MCP listing and OpenCode role discovery at root, an allowed project, another project and an unrelated workspace. These checks do not prove production authentication or successful tool invocation.
+- Git tests redirect a synthetic HTTPS origin to a local Git fixture. They cover provisioning, remote drift, stale tracking and a dirty checkout. Scheduler tests substitute command runners for all three platforms and validate the launchd plist on macOS. Native job registration, firing and removal require disposable user sessions on each OS.
+- The SkillsX rehearsal installs four packages and replays the documented operator steps with a reviewed project fixture. It checks discovery, aliases, ambiguity, membership, map restoration, skill projection and rollback. No claim of autonomous map inference, model-quality evaluation or real pilot acceptance.

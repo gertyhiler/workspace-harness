@@ -384,6 +384,13 @@ func transition(profile string, from, to Files, state Snapshot) error {
 }
 func (s *Session) sync(o Options) Result {
 	profile := s.profile()
+	rel, e := filepath.Rel(location("data"), profile)
+	if e != nil {
+		return fail(5, e)
+	}
+	if _, e = model.Resolve(location("data"), filepath.ToSlash(rel)); e != nil {
+		return fail(5, e)
+	}
 	if !o.Dry {
 		unlock, e := lock(key(profile))
 		if e != nil {

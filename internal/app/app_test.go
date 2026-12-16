@@ -77,6 +77,14 @@ func TestMap(t *testing.T) {
 		t.Fatal("reverse")
 	}
 	run(t, r, 3, "resolve", "unknown")
+	run(t, r, 0, "resolve", "поездки")
+	run(t, r, 2, "init", filepath.Join(r, "unused"), "--dry-run")
+	run(t, r, 2, "sync", "--group", "travel")
+	for _, item := range run(t, r, 0, "context", "web").Items {
+		if item["current"] == true {
+			t.Fatal("query misrepresented cwd")
+		}
+	}
 	b, _ := json.Marshal(run(t, filepath.Join(r, "services/reservations"), 0, "context"))
 	if !strings.Contains(string(b), "holds.md") || strings.Contains(string(b), "fictional workspace") {
 		t.Fatal(string(b))

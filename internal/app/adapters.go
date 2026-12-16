@@ -22,7 +22,7 @@ func startup(s *Session) string {
 	for _, v := range items {
 		text := line(v)
 		if len(text) > 850 || b.Len()+len(text) > hookLimit-160 {
-			if v["current"] == true || v["instructions"] != nil || v["root"] != nil {
+			if v["selected"] == true || v["instructions"] != nil || v["root"] != nil {
 				return "[WH workspace] Context exceeds safe size. Run wh context before acting."
 			}
 			skipped++

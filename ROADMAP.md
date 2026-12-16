@@ -23,3 +23,7 @@ Target GitHub Releases for versioned archives and checksums, then Homebrew and W
 - Claude Code, Orca and an MCP facade over the same query logic after adapter evidence. No duplicate resolver.
 
 See [decisions](docs/adr/README.md) and [verification](docs/TESTING.md).
+
+## Implementation status
+
+The 0.1–0.5 features are available in the local early-access candidate. See [verification evidence and remaining gates](docs/TESTING.md#local-05-candidate-evidence). Native Windows execution, live scheduler lifecycle and pilot acceptance remain open. No release or pilot activation is implied.

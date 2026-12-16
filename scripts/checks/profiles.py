@@ -37,9 +37,12 @@ with tempfile.TemporaryDirectory() as folder:
     for client, kind, name, source in [
         ("codex", "mcp", "demo", mcp), ("opencode", "role", "inspector", role)
     ]:
-        entries.append(dict(client=client, kind=kind, id=name, version="v1", targets=["workspace"]))
+        entries.append(dict(client=client, kind=kind, id=name, version="v1", targets=["workspace", "project:web"]))
         sources[f"workspace/{client}/{kind}/{name}@v1"] = dict(
             source=str(source), sha256=json.loads(run(exe, "fingerprint", source, "--json"))["items"][0]["sha256"])
+    target = root / "apps/travel"
+    excluded = root / "apps/magazine"
+    sources.update({k.replace("workspace/", "project-web/"): v for k, v in sources.items()})
     (config / "capabilities.yaml").write_text(json.dumps({"capabilities": entries}))
     preview = subprocess.run([exe, "sync", "--dry-run", "--json"], env=env, cwd=root, capture_output=True)
     assert preview.returncode == 5
@@ -49,10 +52,13 @@ with tempfile.TemporaryDirectory() as folder:
     first = json.loads(run(exe, "sync", "--json"))["items"][0]
     assert first["changes"] == 2
     assert json.loads(run(exe, "sync", "--json"))["items"][0]["changes"] == 0
-    for cwd in (root, other):
+    second = json.loads(run(exe, "sync", "--json", cwd=target))["items"][0]
+    assert second["changes"] == 2
+    for cwd in (root, target, excluded, other):
         m = run(exe, "launch", "codex", "mcp", "list", "--json", cwd=cwd)
-        assert any(entry["name"] == "demo" for entry in json.loads(m)) == (cwd == root)
+        assert any(entry["name"] == "demo" for entry in json.loads(m)) == (cwd in (root, target))
         agents = run(exe, "launch", "opencode", "--standalone", "debug", "agents", cwd=cwd)
-        assert ("inspector" in agents) == (cwd == root), agents[:160]
+        assert ("inspector" in agents) == (cwd in (root, target)), agents[:160]
+    run(exe, "sync", "--rollback", second["journal"], cwd=target)
     run(exe, "sync", "--rollback", first["journal"])
     print("Scoped Codex MCP, OpenCode role, no-op sync, rollback: OK")

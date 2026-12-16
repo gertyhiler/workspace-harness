@@ -9,8 +9,9 @@ help:
 	@echo "doctor: inspect setup | dev: CLI help | stop: no services"
 	@echo "fmt: normalize schema JSON | check: validate docs, schemas and map"
 	@echo "test: contract tests | verify: check then test"
-	@echo "build: compile wh and create dist/spec.zip | clean: remove dist/spec.zip only"
+	@echo "build: compile wh and create dist/spec.zip | clean: remove known build outputs"
 setup worktree-setup:
+	go mod download
 	uv venv --python 3.12 --allow-existing
 	uv pip sync --require-hashes --python $(PY) scripts/checks/requirements.txt
 doctor:
@@ -35,4 +36,4 @@ build:
 clean:
 	$(GATE) $@
 stop:
-	@echo "Stage 0 runs no services."
+	@echo "WH runs no services."

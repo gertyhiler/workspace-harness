@@ -1,6 +1,6 @@
-# Proposed CLI · design contract
+# CLI · 0.5.0
 
-These are acceptance targets, not installed commands. Resolve from the current working directory unless `--cwd PATH` is supplied. Human output defaults to compact Markdown. Queries support `--json`. Never require an LLM.
+See [operator guide](../workflows/operator.md) for setup, profile trust and rollback. Resolve from the current working directory unless `--cwd PATH` is supplied. Human output defaults to compact Markdown. Queries support `--json`. Never require an LLM.
 
 | First gate | Command | Effect |
 |---|---|---|
@@ -21,6 +21,8 @@ These are acceptance targets, not installed commands. Resolve from the current w
 | 0.4 | `wh doctor` | Report missing, stale, conflicting and unsupported items without mutation. |
 | 0.4 | `wh refresh [PROJECT]` | Contact approved remotes and update local tracking metadata. |
 | 0.4 | `wh schedule install` / `wh schedule remove` | Explicitly manage local scan and refresh jobs. |
+| 0.3 | `wh fingerprint DIR` | Hash a dedicated local capability payload. |
+| 0.3 | `wh launch CLIENT [ARGS]` | Start a client in its prepared profile. |
 
 ## Query envelope
 

@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const Version = "0.4.0"
+const Version = "0.5.0"
 
 type Options struct {
 	Cwd, Group, Rollback               string
@@ -145,7 +145,12 @@ func execute(o Options) Result {
 	if len(a) == 0 {
 		return bad
 	}
-	if o.Refresh && a[0] != "schedule" {
+	if o.Dry && !slices.Contains([]string{"sync", "adapter", "schedule", "bootstrap", "refresh"}, a[0]) ||
+		o.Apply && !slices.Contains([]string{"adapter", "schedule", "bootstrap", "refresh", "sync"}, a[0]) ||
+		o.Rollback != "" && a[0] != "sync" ||
+		o.Group != "" && !slices.Contains([]string{"projects", "resolve", "dependencies", "context"}, a[0]) ||
+		o.Reverse && a[0] != "dependencies" ||
+		o.Refresh && (a[0] != "schedule" || len(a) != 2 || a[1] != "install") {
 		return bad
 	}
 	if len(a) == 3 && (a[0] == "clone" || a[0] == "attach" && model.SafeOrigin(a[1])) {
@@ -322,7 +327,17 @@ func (s *Session) context(p model.Project, group string, start bool) Result {
 	add := func(v model.Entry) {
 		for _, pointer := range v.Instructions {
 			path := filepath.Join(s.Root, pointer)
-			if !seen[path] && s.allowed(path) {
+			visible := s.allowed(path)
+			if p.ID != "" && p.ID == s.Current.ID && s.Active != s.path(p) && model.Inside(s.path(p), path) {
+				rel, _ := filepath.Rel(s.path(p), path)
+				activePath, e := model.Resolve(s.Active, filepath.ToSlash(rel))
+				if e != nil {
+					continue
+				}
+				path = activePath
+				visible = true
+			}
+			if !seen[path] && visible {
 				items = append(items, Item{"instructions": path})
 				seen[path] = true
 			}
@@ -360,8 +375,19 @@ func (s *Session) context(p model.Project, group string, start bool) Result {
 	if p.ID != "" {
 		item := s.item(p)
 		active := item["path"].(string)
-		item["current"] = true
-		item["git"] = facts(active, !start)
+		item["current"] = p.ID == s.Current.ID
+		item["selected"] = true
+		observed := facts(active, !start)
+		if !start {
+			stamp := s.observed(p)
+			if stamp.When != "" {
+				observed["last_contact"] = stamp.When
+			}
+			if stamp.Failed {
+				observed["last_transfer_failed"] = true
+			}
+		}
+		item["git"] = observed
 		items = append(items, item)
 		add(p.Entry)
 		for _, rel := range []string{"AGENTS.md", ".agents/AGENTS.md"} {
@@ -377,14 +403,27 @@ func (s *Session) context(p model.Project, group string, start bool) Result {
 			ids = append(ids, k)
 		}
 		sort.Strings(ids)
+		if start && group == "" && m.Default != "" {
+			ids = append([]string{m.Default}, slices.DeleteFunc(ids, func(id string) bool { return id == m.Default })...)
+			for _, v := range m.Projects {
+				if m.Member(v, m.Default) {
+					i := s.item(v)
+					i["aliases"] = v.Aliases
+					items = append(items, i)
+				}
+			}
+		}
 		for _, id := range ids {
 			g := m.Groups[id]
-			if group != "" && group != id && group != g.Parent {
+			if group != "" && !m.Member(model.Project{Groups: []string{id}}, group) {
 				continue
 			}
 			items = append(items, Item{"id": id, "group": g.Name, "aliases": g.Aliases, "default_project": g.Default})
 		}
 		for _, v := range m.Projects {
+			if start && group == "" && m.Default != "" && m.Member(v, m.Default) {
+				continue
+			}
 			if group == "" || m.Member(v, group) {
 				i := s.item(v)
 				i["aliases"] = v.Aliases

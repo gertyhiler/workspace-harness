@@ -246,6 +246,13 @@ func (s *Session) path(p model.Project) string {
 	return filepath.Join(s.Root, filepath.FromSlash(p.Path))
 }
 func git(dir string, args ...string) string {
+	value, e := gitResult(dir, args...)
+	if e != nil {
+		return ""
+	}
+	return value
+}
+func gitResult(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-C", dir}, args...)...)
@@ -254,10 +261,7 @@ func git(dir string, args ...string) string {
 		return strings.HasPrefix(v, "GIT_DIR=") || strings.HasPrefix(v, "GIT_WORK_TREE=") || strings.HasPrefix(v, "GIT_COMMON_DIR=")
 	})
 	out, e := cmd.Output()
-	if e != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(string(out)), e
 }
 func trees(dir string) []string {
 	if !exists(filepath.Join(dir, ".git")) {
@@ -297,7 +301,12 @@ func facts(p string, detail bool) Item {
 	if !detail {
 		return r
 	}
-	r["dirty"] = git(p, "status", "--porcelain") != ""
+	r["observed_at"] = time.Now().UTC().Format(time.RFC3339)
+	if status, e := gitResult(p, "status", "--porcelain"); e == nil {
+		r["dirty"] = status != ""
+	} else {
+		r["dirty"] = nil
+	}
 	r["upstream"] = git(p, "rev-parse", "--abbrev-ref", "@{upstream}")
 	r["remote_freshness"] = "unknown"
 	r["tracking_revision"] = git(p, "rev-parse", "--verify", "@{upstream}")
