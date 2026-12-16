@@ -10,7 +10,7 @@ See [operator guide](../workflows/operator.md) for setup, profile trust and roll
 | 0.1 | `wh scan` | Rebuild the local index and propose map changes. No tracked writes. |
 | 0.1 | `wh projects` | List the visible catalog. |
 | 0.1 | `wh resolve QUERY [--group ID]` | Match a quoted human term, ID or role. Preserve ties. |
-| 0.1 | `wh context [PROJECT] [--group ID]` | Current view or explicit expansion. No remote I/O. |
+| 0.1 | `wh context [PROJECT] [--group ID]` | Current view or explicit expansion. Use `wh context --startup --json` for a local renderer without status walks or knowledge pointers. The renderer owns its output budget. No remote I/O. |
 | 0.1 | `wh dependencies ID [--reverse]` | Direct neighbors with edge direction. |
 | 0.2 | `wh adapter install CLIENT` / `wh adapter remove CLIENT` | Preview managed integration changes. Apply only with `--apply`. |
 | 0.2 | `wh hook CLIENT` | Read native event on stdin. Output native response or nothing. |

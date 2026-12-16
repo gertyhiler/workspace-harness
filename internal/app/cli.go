@@ -16,9 +16,9 @@ import (
 const Version = "0.5.0"
 
 type Options struct {
-	Cwd, Group, Rollback               string
-	JSON, Apply, Reverse, Dry, Refresh bool
-	Args                               []string
+	Cwd, Group, Rollback                        string
+	JSON, Apply, Reverse, Dry, Refresh, Startup bool
+	Args                                        []string
 }
 type Result struct {
 	Version   int      `json:"version"`
@@ -62,6 +62,8 @@ func parse(args []string) (Options, error) {
 			}
 		case "--json":
 			o.JSON = true
+		case "--startup":
+			o.Startup = true
 		case "--refresh":
 			o.Refresh = true
 		case "--reverse":
@@ -84,7 +86,7 @@ func parse(args []string) (Options, error) {
 }
 func Run(args []string) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nOptions: --cwd PATH --group ID --json")
+		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] [--startup] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nOptions: --cwd PATH --group ID --json")
 		return 0
 	}
 	if args[0] == "--version" {
@@ -145,7 +147,7 @@ func execute(o Options) Result {
 	if len(a) == 0 {
 		return bad
 	}
-	if o.Dry && !slices.Contains([]string{"sync", "adapter", "schedule", "bootstrap", "refresh"}, a[0]) ||
+	if o.Startup && (a[0] != "context" || len(a) != 1) || o.Dry && !slices.Contains([]string{"sync", "adapter", "schedule", "bootstrap", "refresh"}, a[0]) ||
 		o.Apply && !slices.Contains([]string{"adapter", "schedule", "bootstrap", "refresh", "sync"}, a[0]) ||
 		o.Rollback != "" && a[0] != "sync" ||
 		o.Group != "" && !slices.Contains([]string{"projects", "resolve", "dependencies", "context"}, a[0]) ||
@@ -254,7 +256,7 @@ func (s *Session) query(o Options, bad Result) Result {
 			if o.Group != "" {
 				cur = model.Project{}
 			}
-			return s.context(cur, group, false)
+			return s.context(cur, group, o.Startup)
 		}
 		if len(a) != 2 {
 			return bad

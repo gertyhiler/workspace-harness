@@ -139,3 +139,41 @@ func TestLink(t *testing.T) {
 		t.Fatal("link escape")
 	}
 }
+
+func TestBareAndLocalInventory(t *testing.T) {
+	root := fixture(t)
+	p := filepath.Join(root, "apps", "travel")
+	repo(t, p)
+	bare := filepath.Join(filepath.Dir(root), "storage.git")
+	g(t, p, "clone", "--bare", p, bare)
+	g(t, bare, "worktree", "add", "--detach", filepath.Join(root, ".worktrees", "web"), "HEAD")
+	for _, v := range trees(filepath.Join(root, ".worktrees", "web")) {
+		if same(v, bare) {
+			t.Fatal("bare store indexed")
+		}
+	}
+	wt := filepath.Join(root, ".worktrees", "second")
+	g(t, p, "worktree", "add", "--detach", wt, "HEAD")
+	for _, it := range run(t, root, 0, "scan").Items {
+		if it["path"] == wt && it["worktree_of"] == "web" && it["proposal"] == nil {
+			return
+		}
+	}
+	t.Fatal("linked checkout proposed as new project")
+}
+
+func TestStartupView(t *testing.T) {
+	root := fixture(t)
+	p := filepath.Join(root, "services", "reservations")
+	repo(t, p)
+	b, _ := json.Marshal(run(t, p, 0, "context", "--startup", "--json"))
+	for _, key := range []string{"knowledge", "dirty", "upstream"} {
+		if strings.Contains(string(b), key) {
+			t.Fatal(key)
+		}
+	}
+	if !strings.Contains(string(b), "revision") {
+		t.Fatal("missing revision")
+	}
+	run(t, p, 2, "scan", "--startup")
+}

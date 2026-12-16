@@ -268,9 +268,13 @@ func trees(dir string) []string {
 		return nil
 	}
 	var paths []string
-	for _, line := range strings.Split(git(dir, "worktree", "list", "--porcelain", "-z"), "\x00") {
+	for _, record := range strings.Split(git(dir, "worktree", "list", "--porcelain", "-z"), "\x00\x00") {
+		line, fields, _ := strings.Cut(record, "\x00")
+		if slices.Contains(strings.Split(fields, "\x00"), "bare") {
+			continue
+		}
 		if rest, ok := strings.CutPrefix(line, "worktree "); ok {
-			if p, e := canon(rest); e == nil {
+			if p, e := canon(rest); e == nil && exists(filepath.Join(p, ".git")) {
 				paths = append(paths, p)
 			}
 		}
@@ -320,6 +324,7 @@ func facts(p string, detail bool) Item {
 func (s *Session) scan(write bool) ([]Item, error) {
 	found := map[string]bool{}
 	ext := map[string]string{}
+	linkedOwners := map[string]string{}
 	var items []Item
 	known := map[string]string{}
 	for _, p := range s.M.Projects {
@@ -361,6 +366,9 @@ func (s *Session) scan(write bool) ([]Item, error) {
 			} else if !s.allowed(w) {
 				continue
 			}
+			if id != "" {
+				linkedOwners[w] = id
+			}
 			visible = append(visible, w)
 		}
 		r["worktrees"] = visible
@@ -369,6 +377,13 @@ func (s *Session) scan(write bool) ([]Item, error) {
 	})
 	if e != nil {
 		return nil, e
+	}
+	for _, item := range items {
+		path := item["path"].(string)
+		if id := linkedOwners[path]; id != "" && item["id"] == "" && linked(s.path(s.M.Find(id)), path) {
+			delete(item, "proposal")
+			item["worktree_of"] = id
+		}
 	}
 	for _, p := range s.M.Projects {
 		if !found[s.path(p)] {
