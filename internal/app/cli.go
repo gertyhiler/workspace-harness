@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 type Options struct {
 	Cwd, Group, Rollback      string
@@ -82,12 +82,15 @@ func parse(args []string) (Options, error) {
 }
 func Run(args []string) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nOptions: --cwd PATH --group ID --json")
+		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nOptions: --cwd PATH --group ID --json")
 		return 0
 	}
 	if args[0] == "--version" {
 		fmt.Println(Version)
 		return 0
+	}
+	if args[0] == "launch" {
+		return launch(args[1:])
 	}
 	if args[0] == "hook" {
 		if len(args) == 2 {
@@ -140,6 +143,13 @@ func execute(o Options) Result {
 	if len(a) == 0 {
 		return bad
 	}
+	if a[0] == "fingerprint" && len(a) == 2 {
+		f, e := readSource(a[1])
+		if e != nil {
+			return fail(2, e)
+		}
+		return ok(Item{"sha256": digest(f)})
+	}
 	if a[0] == "adapter" {
 		return adapter(o)
 	}
@@ -189,6 +199,11 @@ func (s *Session) query(o Options, bad Result) Result {
 		group = matches[0]
 	}
 	switch a[0] {
+	case "sync":
+		if len(a) != 1 {
+			return bad
+		}
+		return s.sync(o)
 	case "scan", "discover":
 		if len(a) != 1 {
 			return bad
