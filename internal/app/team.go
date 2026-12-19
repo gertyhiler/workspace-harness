@@ -85,7 +85,8 @@ func team(source, dir string, newRoot bool) Result {
 	return ok(Item{"id": id, "map": dest, "next": "wh bootstrap"})
 }
 func originMatches(path, origin string) bool {
-	return model.SafeOrigin(origin) && git(path, "config", "--get-all", "remote.origin.url") == origin
+	raw := git(path, "config", "--get-all", "remote.origin.url")
+	return model.SafeOrigin(origin) && (raw == origin || (strings.HasPrefix(raw, "git@") && projectOrigin(raw) == origin))
 }
 func (s *Session) stamp(project string) string {
 	return filepath.Join(location("state"), "freshness", key(s.Root), project+".json")

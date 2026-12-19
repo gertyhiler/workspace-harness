@@ -1,4 +1,4 @@
-# CLI · 0.7.0
+# CLI · 0.8.0
 
 See [operator guide](../workflows/operator.md) for setup, profile trust and rollback. Resolve from the current working directory unless `--cwd PATH` is supplied. Human output defaults to compact Markdown. Queries support `--json`. Never require an LLM.
 
@@ -52,3 +52,22 @@ Columns count PH audit questions by reported state. PH owns their meaning. With 
 ## Remote dependencies (0.7)
 
 Projects, resolution, context and dependency queries expose the configured checkout strategy and the HTTPS origin for remote entries. The path is a reserved destination. The exists flag independently records a directory on disk. An absent remote directory has no Git observations. Scan and doctor accept its absence. Bootstrap and refresh report remote entries as skipped, including when a checkout remains. PH returns `skipped: remote` instead of a report or error. Independent operator pins for `wh main` are unchanged.
+
+## Project lifecycle (0.8)
+
+Run `wh add git@example.invalid:team/service.git` or pass a credential-free HTTPS clone URL. In a terminal the wizard selects a registered workspace when outside one, then offers the derived ID, existing or new group, checkout strategy, relative destination, role and description. Enter accepts the displayed default. Use a root-relative path even inside a project. SSH input uses SSH for this clone and records the equivalent HTTPS origin. Configure Git URL rewrites on other machines if they require SSH.
+
+```sh
+wh add https://example.invalid/team/orders.git --workspace studio --group services --remote --apply
+wh add git@example.invalid:team/web.git --new-group sites --path apps/web --role frontend --apply
+wh remove orders --dry-run
+wh remove web --apply
+```
+
+Use `--cwd PATH` or `--workspace ID` for scope. Use `--id` or `--description` to override defaults. JSON, noninteractive input and dry runs preview unless explicitly applied. Interactive removal requires typing the exact project ID. Incoming dependencies and group defaults must be reassigned first. The last member leaving a group does not remove that group. No commit or push is performed.
+
+Default removal stores project YAML and moves a clean primary checkout to a recovery directory under WH state. Both paths must be on the same filesystem. Move the checkout back to its original path, restore the saved YAML files at their previous map locations and run `wh scan` to recover. Remote entries never remove local files. Missing checkouts require only a map edit. Linked worktrees, changes and local commits absent from remote-tracking refs block checkout removal.
+
+`wh remove ID --purge` permanently deletes instead. An applied purge contacts origin and requires matching published branch and tag tips, a normal checkout, no stash, no ignored files and no hidden index entries. Even a branch behind origin can block it. It does not preserve local Git settings, hooks or reflogs. A preview never contacts the remote. Use default removal when in doubt.
+
+For a generated map at `CONFIG/maps/ID` with a digest receipt at `CONFIG/managed-maps/ID.json`, create a local `CONFIG/managed-maps/ID.source.json` containing a JSON string with the absolute source map directory. Both maps must load with the same workspace ID. WH updates both project files and the receipt. A missing pointer blocks edits. Keep these absolute paths local. Independent machine policies such as `wh main` are unchanged.

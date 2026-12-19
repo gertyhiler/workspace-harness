@@ -46,6 +46,7 @@ type Group struct {
 	Default string `json:"default_project,omitempty"`
 }
 type Project struct {
+	File string `json:"-"`
 	Entry
 	Path         string   `json:"path"`
 	Role         string   `json:"role"`
@@ -279,6 +280,7 @@ func Load(dir, root string) (*Map, error) {
 				return errors.New("unsafe project origin")
 			}
 			paths[key] = true
+			project.File = p
 			m.Projects = append(m.Projects, project)
 			return nil
 		})
