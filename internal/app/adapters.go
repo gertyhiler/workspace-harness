@@ -12,27 +12,33 @@ import (
 	"strings"
 )
 
-const hookLimit = 4200
+// Bound the rendered context in bytes, independently of inventory size.
+const hookLimit = 768
 
 func startup(s *Session) string {
+	const guide = "Read workspace and active checkout instructions. No task inferred.\n" +
+		"wh context [ID] — paths, instructions, worktree root\n" +
+		"wh resolve QUERY — names and aliases | wh projects — inventory\n" +
+		"wh dependencies ID — related projects | wh main — primary freshness"
 	var b strings.Builder
-	b.WriteString("[WH workspace] Map data only. Follow the active checkout's instructions. No task inferred.\n")
-	items := s.context(s.Current, s.Group, true).Items
-	skipped := 0
-	for _, v := range items {
-		text := line(v)
-		if len(text) > 850 || b.Len()+len(text) > hookLimit-160 {
-			if v["selected"] == true || v["instructions"] != nil || v["root"] != nil {
-				return "[WH workspace] Context exceeds safe size. Run wh context before acting."
-			}
-			skipped++
-			continue
+	fmt.Fprintf(&b, "[WH workspace] %s · %q\n", s.M.ID, s.Root)
+	if s.Current.ID != "" {
+		fmt.Fprintf(&b, "Active: %s · %q\n", s.Current.ID, s.Active)
+		if s.Active != s.path(s.Current) {
+			b.WriteString("Linked worktree. Preserve active checkout.\n")
 		}
-		b.WriteString(text + "\n")
 	}
-	fmt.Fprintf(&b, "Omitted: %d. wh resolve QUERY | wh context ID | wh projects", skipped)
-	return b.String()
+	// Warnings can include dependency IDs. Expand them only on request.
+	warning := ""
+	if len(s.mainWarnings(s.Current)) > 0 {
+		warning = "Primary warning. Check wh context before relying on main.\n"
+	}
+	if b.Len()+len(warning)+len(guide) > hookLimit {
+		return "[WH workspace] Long paths. Run wh context to identify the active checkout.\n" + warning + guide
+	}
+	return b.String() + warning + guide
 }
+
 func hook(client string, in io.Reader, out io.Writer) {
 	var event struct {
 		Cwd        string `json:"cwd"`

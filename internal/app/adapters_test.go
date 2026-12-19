@@ -54,3 +54,39 @@ func TestBounded(t *testing.T) {
 		t.Fatal(len(text))
 	}
 }
+
+func TestProgressiveStartup(t *testing.T) {
+	root := fixture(t)
+	s, err := openSession(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(text string, want ...string) {
+		t.Helper()
+		if len(text) > hookLimit {
+			t.Fatal(len(text))
+		}
+		for _, part := range append(want, "wh context", "wh resolve", "wh dependencies", "wh projects", "wh main") {
+			if !strings.Contains(text, part) {
+				t.Fatalf("missing %q in %s", part, text)
+			}
+		}
+		for _, hidden := range []string{"Travel website", "сайт студии", "booking", "billing", "aliases=", "description=", "Omitted:"} {
+			if strings.Contains(text, hidden) {
+				t.Fatal(text)
+			}
+		}
+	}
+	text := startup(s)
+	check(text, s.M.ID)
+	if strings.Contains(text, "Active:") {
+		t.Fatal(text)
+	}
+	s.Current = s.M.Find("web")
+	s.Active = s.path(s.Current)
+	check(startup(s), "Active: web", "travel")
+	s.Active = filepath.Join(root, "outside-branch")
+	check(startup(s), "outside-branch", "Linked worktree")
+	s.Active = strings.Repeat("長", hookLimit)
+	check(startup(s), "Long paths")
+}

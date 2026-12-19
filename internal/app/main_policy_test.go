@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -52,7 +53,19 @@ func TestPrimaryPolicy(t *testing.T) {
 	if ctx() == nil {
 		t.Fatal("missing warning")
 	}
+	session, err := openSession(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.Current = session.M.Find("web")
+	session.Active = session.path(session.Current)
+	if text := startup(session); !strings.Contains(text, "Primary warning") || strings.Contains(text, "booking") {
+		t.Fatal(text)
+	}
 	check("current", "--apply")
+	if text := startup(session); strings.Contains(text, "Primary warning") {
+		t.Fatal(text)
+	}
 	if ctx() != nil {
 		t.Fatal(ctx())
 	}

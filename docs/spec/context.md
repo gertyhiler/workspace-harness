@@ -12,15 +12,15 @@
 
 | Level | Delivered on demand |
 |---|---|
-| L0 · startup | Current scope, purpose, absolute native paths, worktree location, material restrictions and next lookup |
+| L0 · startup | Workspace ID and root, active checkout when known, primary warning and lookup commands |
 | L1 · discovery | Matching groups, aliases, roles, direct dependencies and candidates |
 | L2 · project | Selected checkout, applicable instructions, knowledge pointers, revision and capabilities |
 | L3 · knowledge | Agent follows one relevant pointer under its existing authority |
 | L4 · evidence | Agent checks code, revision, tests or authorized runtime observations |
 
-At root, prioritize the default product and a compact group directory. In a project, prioritize the current checkout, group and immediate dependencies. In a worktree, point to its own instructions first. Deduplicate native instructions when the adapter knows what was loaded. Never omit a material boundary to fit optional history. If mandatory items overflow, emit a safe minimal diagnostic and a lookup command.
+Codex and OpenCode share a compact L0. Aim for 300–500 characters on common paths, with a hard 768-byte limit on the context text. If paths overflow, ask for `wh context` without truncating a path. Unknown roots stay silent. Keep the warm local p95 goal of 50 ms.
 
-Start with a soft 500–1500 additional token target and a warm local p95 goal of 50 ms. These are hypotheses. Use byte limits for deterministic truncation, measure actual tokens separately and preserve complete records. Stable order by priority, distance and ID. Include omitted counts and the next query. Hook output is inert data, never shell code.
+Use `wh resolve QUERY` for names and aliases, `wh projects` for inventory and `wh dependencies ID` for neighbors. Read `wh context` for instructions, active and canonical paths, configured worktree root and primary warnings. Preserve the active linked checkout. Hook text is inert data and grants no authority. Custom renderers can still request the structured `wh context --startup --json` view.
 
 ## Git and freshness
 
