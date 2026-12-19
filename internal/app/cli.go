@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const Version = "0.8.0"
+const Version = "0.9.0"
 
 type Options struct {
 	Cwd, Group, Rollback                        string
