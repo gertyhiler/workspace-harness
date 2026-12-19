@@ -40,3 +40,11 @@ Exit codes: 0 success, 1 operational failure, 2 invalid usage or schema, 3 no ma
 - `wh main` inspects this checkout (including from linked worktrees) or enrolled descendants of a non-repository directory. `wh main all` selects the entire machine. Neither contacts a remote without `--apply`. A completed inspection can return status `warning` with exit 0. Inspect each row for blockers. Missing scope exits 3.
 - Apply fetches only origin main via HTTPS or SSH, without tags or a forced ref update. Only clean main with stable identity, no operation in progress and a strict fast-forward can advance. Git hooks, recursive submodule updates, autostashing and overwriting ignored files are disabled. Failed fetches never authorize an update from a cached ref.
 - `wh main install|remove [--apply]` previews or manages a daily user job. A policy change invalidates its receipt. A successful fetch records a timestamp and revision under local state. Context includes compact `main_warnings` for enrolled current and direct dependency roots. These local observations expire after 25 hours. No network request or update runs on startup. A clean warning list does not certify remote freshness or worktree cleanliness.
+
+## Project Harness (unreleased)
+
+Run `wh ph` for the full current workspace, `wh ph web` for one mapped project by ID or alias, or `wh ph all` for all registered workspaces from any directory. The last form explicitly combines private contexts. Only share the output with authorized readers.
+
+WH looks up the optional trusted `ph` executable on PATH and runs `ph inspect PATH --format json` on each canonical directory as it exists on disk. This includes local edits. Linked task checkouts, unmapped repositories and the separate main maintenance list do not expand the selection. No installation, refresh, history or startup checks occur.
+
+Columns count PH audit questions by reported state. PH owns their meaning. With `--json`, each item has `workspace`, `id`, `path`, `counts` and the complete PH schema 1 `report`. Findings do not change the exit code. An unavailable directory, failed inspection, timeout (one minute per project) or incompatible report yields an item with `error` instead of counts and report. Other inspections continue. Unavailable bindings in all mode produce warnings. Partial results exit 1 with status `partial`.

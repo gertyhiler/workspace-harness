@@ -86,7 +86,7 @@ func parse(args []string) (Options, error) {
 }
 func Run(args []string) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | context [ID] [--startup] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
+		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | ph [all|PROJECT] | context [ID] [--startup] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
 		return 0
 	}
 	if args[0] == "--version" {
@@ -115,8 +115,12 @@ func Run(args []string) int {
 		if r.Workspace != "" {
 			fmt.Println("#", r.Workspace, "·", r.Status)
 		}
-		for _, i := range r.Items {
-			fmt.Println(line(i))
+		if len(o.Args) > 0 && o.Args[0] == "ph" && len(r.Items) > 0 && r.Items[0]["workspace"] != nil {
+			printPH(os.Stdout, r.Items)
+		} else {
+			for _, i := range r.Items {
+				fmt.Println(line(i))
+			}
 		}
 		for _, w := range r.Warnings {
 			fmt.Fprintln(os.Stderr, w)
@@ -154,6 +158,14 @@ func execute(o Options) Result {
 		o.Reverse && a[0] != "dependencies" ||
 		o.Refresh && (a[0] != "schedule" || len(a) != 2 || a[1] != "install") {
 		return bad
+	}
+	if a[0] == "ph" {
+		if len(a) > 2 {
+			return bad
+		}
+		if len(a) == 2 && a[1] == "all" {
+			return phAll()
+		}
 	}
 	if a[0] == "main" || a[0] == "maintenance" && len(a) == 2 && strings.HasPrefix(a[1], "main-") {
 		return mainCommand(o)
@@ -217,6 +229,8 @@ func (s *Session) query(o Options, bad Result) Result {
 		group = matches[0]
 	}
 	switch a[0] {
+	case "ph":
+		return s.ph(a[1:])
 	case "maintenance":
 		if len(a) != 2 {
 			return bad
