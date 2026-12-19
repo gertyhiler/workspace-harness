@@ -320,7 +320,11 @@ func (s *Session) item(p model.Project) Item {
 	if p.ID == s.Current.ID {
 		active = s.Active
 	}
-	return Item{"id": p.ID, "name": p.Name, "description": p.Description, "path": active, "canonical": path, "role": p.Role, "groups": p.Groups, "exists": directory(active)}
+	item := Item{"checkout": p.Checkout, "id": p.ID, "name": p.Name, "description": p.Description, "path": active, "canonical": path, "role": p.Role, "groups": p.Groups, "exists": directory(active)}
+	if p.Remote() {
+		item["origin"] = p.Origin
+	}
+	return item
 }
 func (s *Session) neighbors(p model.Project, reverse bool) []Item {
 	var items []Item
@@ -399,6 +403,14 @@ func (s *Session) context(p model.Project, group string, start bool) Result {
 		active := item["path"].(string)
 		item["current"] = p.ID == s.Current.ID
 		item["selected"] = true
+		if p.Remote() && item["exists"] == false {
+			items = append(items, item)
+			entry := p.Entry
+			entry.Instructions = nil
+			add(entry)
+			items = append(items, s.neighbors(p, false)...)
+			return ok(items...)
+		}
 		observed := facts(active, !start)
 		if !start {
 			stamp := s.observed(p)

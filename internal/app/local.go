@@ -386,7 +386,7 @@ func (s *Session) scan(write bool) ([]Item, error) {
 		}
 	}
 	for _, p := range s.M.Projects {
-		if !found[s.path(p)] {
+		if !p.Remote() && !found[s.path(p)] {
 			items = append(items, Item{"id": p.ID, "path": s.path(p), "proposal": "missing Git checkout"})
 		}
 	}

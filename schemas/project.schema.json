@@ -59,10 +59,32 @@
       "uniqueItems": true,
       "minItems": 1
     },
+    "checkout": {
+      "enum": [
+        "local",
+        "remote"
+      ],
+      "default": "local"
+    },
     "origin": {
       "type": "string",
       "pattern": "^https://[^/@\\s?#]+(?:/[^\\s?#]*)?$"
     }
+  },
+  "if": {
+    "required": [
+      "checkout"
+    ],
+    "properties": {
+      "checkout": {
+        "const": "remote"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "origin"
+    ]
   },
   "required": [
     "id",

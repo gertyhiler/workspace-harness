@@ -58,14 +58,19 @@ func (s *Session) ph(args []string) Result {
 			return result("ambiguous", 4, items...)
 		}
 	}
-	bin, err := exec.LookPath("ph")
-	if err != nil {
-		return fail(1, errors.New("Project Harness (ph) required on PATH. Install with brew install gertyhiler/tap/ph or see https://github.com/gertyhiler/project-harness/releases"))
-	}
+	bin, lookupErr := exec.LookPath("ph")
 	r := ok()
 	for _, p := range projects {
 		path := s.path(p)
 		item := Item{"workspace": s.M.ID, "id": p.ID, "path": path}
+		if p.Remote() {
+			item["skipped"] = "remote"
+			r.Items = append(r.Items, item)
+			continue
+		}
+		if lookupErr != nil {
+			return fail(1, errors.New("Project Harness (ph) required on PATH. Install with brew install gertyhiler/tap/ph or see https://github.com/gertyhiler/project-harness/releases"))
+		}
 		data, counts, err := inspectPH(bin, path)
 		if err != nil {
 			item["error"] = err.Error()
@@ -141,7 +146,9 @@ func printPH(out io.Writer, items []Item) {
 			}
 		}
 		fmt.Fprint(w, "\t")
-		if err := item["error"]; err != nil {
+		if reason := item["skipped"]; reason != nil {
+			fmt.Fprint(w, "skipped: ", reason)
+		} else if err := item["error"]; err != nil {
 			fmt.Fprint(w, err)
 		}
 		fmt.Fprintln(w)

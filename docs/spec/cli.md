@@ -48,3 +48,7 @@ Run `wh ph` for the full current workspace, `wh ph web` for one mapped project b
 WH looks up the optional trusted `ph` executable on PATH and runs `ph inspect PATH --format json` on each canonical directory as it exists on disk. This includes local edits. Linked task checkouts, unmapped repositories and the separate main maintenance list do not expand the selection. No installation, refresh, history or startup checks occur.
 
 Columns count PH audit questions by reported state. PH owns their meaning. With `--json`, each item has `workspace`, `id`, `path`, `counts` and the complete PH schema 1 `report`. Findings do not change the exit code. An unavailable directory, failed inspection, timeout (one minute per project) or incompatible report yields an item with `error` instead of counts and report. Other inspections continue. Unavailable bindings in all mode produce warnings. Partial results exit 1 with status `partial`.
+
+## Remote dependencies (unreleased)
+
+Projects, resolution, context and dependency queries expose the configured checkout strategy and the HTTPS origin for remote entries. The path is a reserved destination. The exists flag independently records a directory on disk. An absent remote directory has no Git observations. Scan and doctor accept its absence. Bootstrap and refresh report remote entries as skipped, including when a checkout remains. PH returns `skipped: remote` instead of a report or error. Independent operator pins for `wh main` are unchanged.

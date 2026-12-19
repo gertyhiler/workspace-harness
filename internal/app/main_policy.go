@@ -306,6 +306,9 @@ func (s *Session) mainWarnings(p model.Project) []string {
 	var warnings []string
 	for _, id := range append([]string{p.ID}, p.Dependencies...) {
 		dep := s.M.Find(id)
+		if dep.Remote() {
+			continue
+		}
 		path := s.path(dep)
 		pin, ok := c.Repos[path]
 		if !ok || !s.allowed(path) {
