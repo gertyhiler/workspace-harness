@@ -1,4 +1,4 @@
-# CLI · 0.6.0
+# CLI · 0.7.0
 
 See [operator guide](../workflows/operator.md) for setup, profile trust and rollback. Resolve from the current working directory unless `--cwd PATH` is supplied. Human output defaults to compact Markdown. Queries support `--json`. Never require an LLM.
 
@@ -41,7 +41,7 @@ Exit codes: 0 success, 1 operational failure, 2 invalid usage or schema, 3 no ma
 - Apply fetches only origin main via HTTPS or SSH, without tags or a forced ref update. Only clean main with stable identity, no operation in progress and a strict fast-forward can advance. Git hooks, recursive submodule updates, autostashing and overwriting ignored files are disabled. Failed fetches never authorize an update from a cached ref.
 - `wh main install|remove [--apply]` previews or manages a daily user job. A policy change invalidates its receipt. A successful fetch records a timestamp and revision under local state. Context includes compact `main_warnings` for enrolled current and direct dependency roots. These local observations expire after 25 hours. No network request or update runs on startup. A clean warning list does not certify remote freshness or worktree cleanliness.
 
-## Project Harness (unreleased)
+## Project Harness (0.7)
 
 Run `wh ph` for the full current workspace, `wh ph web` for one mapped project by ID or alias, or `wh ph all` for all registered workspaces from any directory. The last form explicitly combines private contexts. Only share the output with authorized readers.
 
@@ -49,6 +49,6 @@ WH looks up the optional trusted `ph` executable on PATH and runs `ph inspect PA
 
 Columns count PH audit questions by reported state. PH owns their meaning. With `--json`, each item has `workspace`, `id`, `path`, `counts` and the complete PH schema 1 `report`. Findings do not change the exit code. An unavailable directory, failed inspection, timeout (one minute per project) or incompatible report yields an item with `error` instead of counts and report. Other inspections continue. Unavailable bindings in all mode produce warnings. Partial results exit 1 with status `partial`.
 
-## Remote dependencies (unreleased)
+## Remote dependencies (0.7)
 
 Projects, resolution, context and dependency queries expose the configured checkout strategy and the HTTPS origin for remote entries. The path is a reserved destination. The exists flag independently records a directory on disk. An absent remote directory has no Git observations. Scan and doctor accept its absence. Bootstrap and refresh report remote entries as skipped, including when a checkout remains. PH returns `skipped: remote` instead of a report or error. Independent operator pins for `wh main` are unchanged.
