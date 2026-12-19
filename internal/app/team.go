@@ -122,6 +122,12 @@ func (s *Session) transfer(o Options) Result {
 		if len(o.Args) == 2 && o.Args[1] != p.ID {
 			continue
 		}
+		if p.Remote() {
+			item := s.item(p)
+			item["state"] = "skipped"
+			r.Items = append(r.Items, item)
+			continue
+		}
 		path, e := model.Resolve(s.Root, p.Path)
 		if e != nil || !s.allowed(path) {
 			return fail(5, errors.New("unsafe project path"))
@@ -201,6 +207,10 @@ func (s *Session) doctor() Result {
 		warn("index missing or out of date: wh scan")
 	}
 	for _, p := range s.M.Projects {
+		if p.Remote() {
+			result.Items = append(result.Items, s.item(p))
+			continue
+		}
 		path := s.path(p)
 		item := facts(path, true)
 		item["id"] = p.ID

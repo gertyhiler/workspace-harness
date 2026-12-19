@@ -52,6 +52,7 @@ type Project struct {
 	Description  string   `json:"description"`
 	Groups       []string `json:"groups"`
 	Dependencies []string `json:"dependencies,omitempty"`
+	Checkout     string   `json:"checkout,omitempty"`
 	Origin       string   `json:"origin,omitempty"`
 }
 type Map struct {
@@ -264,6 +265,16 @@ func Load(dir, root string) (*Map, error) {
 			if _, e := Resolve(root, project.Path); e != nil {
 				return e
 			}
+			switch project.Checkout {
+			case "", "local":
+				project.Checkout = "local"
+			case "remote":
+				if project.Origin == "" {
+					return fmt.Errorf("%s: remote checkout requires origin", p)
+				}
+			default:
+				return fmt.Errorf("%s: checkout must be local or remote", p)
+			}
 			if project.Origin != "" && !SafeOrigin(project.Origin) {
 				return errors.New("unsafe project origin")
 			}
@@ -306,6 +317,8 @@ func Load(dir, root string) (*Map, error) {
 	m.Digest = fmt.Sprintf("%x", h.Sum(nil))
 	return m, nil
 }
+func (p Project) Remote() bool { return p.Checkout == "remote" }
+
 func SafeOrigin(s string) bool {
 	u, e := url.Parse(s)
 	return e == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !strings.ContainsAny(s, "?# \n")

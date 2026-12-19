@@ -31,3 +31,20 @@ Append `workspace-harness` to each base. Honor absolute [XDG overrides](https://
 Workspace defaults → ancestor groups → selected group → project → personal preferences. A local preference may narrow permissions. Restrictions accumulate across all applicable groups. A conflict requiring a choice produces candidates, never arbitrary file-order precedence. A personal alias cannot bypass an isolation boundary. Team config cannot install executable extensions or relax machine policy.
 
 Moving a folder preserves its project ID after review. Match a moved checkout by verified Git identity and normalized, credential-free origin as a hint. Multiple clones of the same origin remain distinct until confirmed. Present additions, removals and renames as a diff. Never delete approved descriptions during scan.
+
+## Checkout strategy
+
+A project may set `checkout: local` (default) or `checkout: remote`. Both reserve a unique relative path. Remote projects require a credential-free HTTPS origin. Example:
+
+```yaml
+id: accounts
+name: Accounts
+description: Handles customer sign-in
+role: backend
+groups: [services]
+path: services/accounts
+origin: https://example.invalid/services/accounts.git
+checkout: remote
+```
+
+The map remains offline. A remote dependency exposes its origin to agents for explicit lookup with the user's authorized tools. Verify the revision separately. Change the strategy to local and run `wh bootstrap` to preview, then `wh bootstrap --apply` to clone. Switching back preserves any existing checkout and local edits. Upgrade readers before adding this field to a shared map. Earlier CLIs reject unknown fields.
