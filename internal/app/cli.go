@@ -1,6 +1,7 @@
 package app
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +14,7 @@ import (
 	"strings"
 )
 
-const Version = "0.7.0"
+const Version = "0.8.0"
 
 type Options struct {
 	Cwd, Group, Rollback                        string
@@ -84,9 +85,21 @@ func parse(args []string) (Options, error) {
 	}
 	return o, nil
 }
+
+//go:embed wh.fish
+var fishCompletion string
+
 func Run(args []string) int {
+	if len(args) == 2 && args[0] == "completion" && args[1] == "fish" {
+		fmt.Print(fishCompletion)
+		return 0
+	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | ph [all|PROJECT] | context [ID] [--startup] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
+		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | add URL [--workspace ID] [--group ID] [--remote] | remove ID [--purge] [--apply] | completion fish | ph [all|PROJECT] | context [ID] [--startup] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
+		return 0
+	}
+	if len(args) == 2 && args[1] == "--help" && (args[0] == "add" || args[0] == "remove") {
+		fmt.Println("wh add URL [--id ID] [--group ID | --new-group ID] [--remote] [--role ROLE] [--description TEXT] [--path RELATIVE]\nwh remove ID [--purge]\nOptions: --workspace ID | --cwd PATH, --apply | --dry-run, --json. Scripts preview unless --apply is set. Purge checks live origin before permanent deletion.")
 		return 0
 	}
 	if args[0] == "--version" {
@@ -102,12 +115,18 @@ func Run(args []string) int {
 		}
 		return 0
 	}
-	o, e := parse(args)
+	var o Options
+	var e error
 	var r Result
-	if e != nil {
-		r = fail(2, e)
+	if args[0] == "add" || args[0] == "remove" {
+		r = projectCommand(args, os.Stdin, os.Stderr)
 	} else {
-		r = execute(o)
+		o, e = parse(args)
+		if e != nil {
+			r = fail(2, e)
+		} else {
+			r = execute(o)
+		}
 	}
 	if o.JSON || slices.Contains(args, "--json") {
 		json.NewEncoder(os.Stdout).Encode(r)

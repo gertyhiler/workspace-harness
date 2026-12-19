@@ -1,15 +1,15 @@
-# Operator guide · 0.7.0
+# Operator guide · 0.8.0
 
 Build with Go 1.25+ and have Git on PATH. Use a stable binary location before installing hooks. Keep a separate Git repository for each shared map. Check the [format](../spec/config.md) and review source, paths, knowledge pointers and origins before binding it. Separate copies can be bound to different roots. Only the innermost registered root applies.
 
 ## Install the CLI
 
-Download the archive for your operating system and CPU from [v0.7.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.7.0) along with `SHA256SUMS`. Use amd64 for Intel or AMD x86-64 and arm64 for Apple Silicon or Linux ARM64. The archives contain an unsigned binary, the MIT license and a synthetic studio example. Git is required for repository operations. No hooks or schedules are installed by extracting the archive.
+Download the archive for your operating system and CPU from [v0.8.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.8.0) along with `SHA256SUMS`. Use amd64 for Intel or AMD x86-64 and arm64 for Apple Silicon or Linux ARM64. The archives contain an unsigned binary, the MIT license and a synthetic studio example. Git is required for repository operations. No hooks or schedules are installed by extracting the archive.
 
 For example, on Apple Silicon run these commands in the download directory after checking that the destination does not contain another `wh` installation.
 
 ```sh
-archive=wh_0.7.0_darwin_arm64.tar.gz
+archive=wh_0.8.0_darwin_arm64.tar.gz
 grep "  $archive$" SHA256SUMS | shasum -a 256 -c - &&
   mkdir -p wh-demo && tar -xzf "$archive" -C wh-demo &&
   mkdir -p "$HOME/.local/bin" &&
@@ -17,7 +17,7 @@ grep "  $archive$" SHA256SUMS | shasum -a 256 -c - &&
 "$HOME/.local/bin/wh" --version
 ```
 
-On Linux select the matching Linux archive and use `sha256sum -c -`. For Windows amd64 compare `Get-FileHash .\wh_0.7.0_windows_amd64.zip -Algorithm SHA256` with the matching line in SHA256SUMS before extracting. The Windows build is experimental. Client integration and Task Scheduler have not been verified on Windows.
+On Linux select the matching Linux archive and use `sha256sum -c -`. For Windows amd64 compare `Get-FileHash .\wh_0.8.0_windows_amd64.zip -Algorithm SHA256` with the matching line in SHA256SUMS before extracting. The Windows build is experimental. Client integration and Task Scheduler have not been verified on Windows.
 
 To try the extracted example on macOS or Linux, change to the extracted directory and run:
 
@@ -95,3 +95,16 @@ Review the [pilot protocol](pilots.md) before activating any real workspace.
 Use trusted repositories only. Keep task branches and edits in linked worktrees. Run `wh main pin /absolute/path/to/first /absolute/path/to/second`, inspect the full list and repeat with `--apply`. Optionally prepare a private, trusted `main.gitconfig` alongside the bindings before pinning for fetch-only credential helper selection. Its digest is pinned too. Never store credentials there. Use the normal user configuration paths visible to the scheduler.
 
 Review `wh main all --json`, then use `wh main all --apply` during an idle period. Verify each row. Resolve divergence, blocked files or missing access manually. Use `wh main install --apply` for daily maintenance. Run `wh main remove --apply` before changing the list or removing the binary. Deleting the local main policy after removal disables inspections and startup warnings. Removing the schedule does not undo fast-forwards.
+
+## Project registration and Fish
+
+Run `wh add --help` for the interactive and scripted [project commands](../spec/cli.md#project-lifecycle-08). Use `wh remove ID` for recoverable removal. Review the printed checkout and map paths before confirming.
+
+Homebrew installs Fish completions. For a standalone install, run these commands in Fish and start a fresh shell:
+
+```fish
+mkdir -p ~/.config/fish/completions
+wh completion fish > ~/.config/fish/completions/wh.fish
+```
+
+The script supplies command and flag suggestions without reading private maps or contacting remotes.
