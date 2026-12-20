@@ -10,6 +10,7 @@ See [operator guide](../workflows/operator.md) for setup, profile trust and roll
 | 0.1 | `wh scan` | Rebuild the local index and propose map changes. No tracked writes. |
 | 0.1 | `wh projects` | List the visible catalog. |
 | 0.1 | `wh resolve QUERY [--group ID]` | Match a quoted human term, ID or role. Preserve ties. |
+| Local | `wh suggestions` | Review repeated lookup misses in this workspace. No alias changes. |
 | 0.1 | `wh context [PROJECT] [--group ID]` | Current view or explicit expansion. Use `wh context --startup --json` for a local renderer without status walks or knowledge pointers. The renderer owns its output budget. No remote I/O. |
 | 0.1 | `wh dependencies ID [--reverse]` | Direct neighbors with edge direction. |
 | 0.2 | `wh adapter install CLIENT` / `wh adapter remove CLIENT` | Preview managed integration changes. Apply only with `--apply`. |
@@ -25,6 +26,22 @@ See [operator guide](../workflows/operator.md) for setup, profile trust and roll
 | 0.3 | `wh launch CLIENT [ARGS]` | Start a client in its prepared profile. |
 
 ## Query envelope
+
+[Navigation scope](context.md) applies before matching a project. A single project result from `resolve` reports `scope=group`, `dependency` or `workspace`. Within a scope prefer names and aliases, roles, full descriptions, then partial words. Russian frontend and backend terms (for example `фронтенд`, `бэк`, `бек`) and `front`, `back` can name roles. A literal ID remains unambiguous. In each scope a literal role wins over its shorthand expansion. A group qualifier and --group intersect, retaining the narrower group or no match for disjoint groups. For a group-qualified role use `wh resolve "frontend editorial"` or `wh resolve frontend --group editorial`. For `resolve`, qualify a role with a project ID in either order (`web backend`, `backend web`) or refer to the active scope (`backend current project`, `бэк текущего проекта`). Search the union of the referenced project’s groups and their descendants, subject to any explicit group filter. Preserve ties. A group qualifier takes precedence over a project reference. A recognized reference with no matching role stops without falling back to unrelated projects.
+
+Human-readable `resolve` output lists candidates with their roles, descriptions, checkout modes and actual directory presence. A single project also shows its location, groups, scope, configured worktree root and any remote origin. Request neighbors separately with `dependencies`. The JSON envelope and exit codes are unchanged.
+
+With no match, resume ordinary repository discovery. Never infer the absence of a repository from a map miss.
+
+Only `resolve` also searches project metadata within the selected workspace and group.
+An exact full description (case folded, ignoring punctuation between words) can resolve a project.
+Otherwise all query words must appear in a single name, ID, alias or description, in any order.
+Prefer whole words over a single typo (one insertion, deletion, substitution or adjacent swap in a word of at least five characters on both sides).
+Try typo hints only after all eligible scopes lack a stronger match. These candidates never select a project. One suggestion returns code 3 with status `suggestion`, multiple candidates return 4 and at most three items with an overflow warning.
+Inspect the purpose, then use `wh context ID` to confirm the target.
+Discovery skips paths, repeated words, single terms shorter than three characters, and queries above 512 bytes or 12 words.
+Single-project results and discovery candidates include match kind, configured worktree root and direct dependency IDs when present. No source indexing or network lookup is involved.
+
 
 ```json
 {"version":1,"status":"ambiguous","workspace":"studio","items":[{"id":"booking"},{"id":"billing"}],"warnings":[]}

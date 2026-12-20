@@ -59,7 +59,7 @@ func TestPrimaryPolicy(t *testing.T) {
 	}
 	session.Current = session.M.Find("web")
 	session.Active = session.path(session.Current)
-	if text := startup(session); !strings.Contains(text, "Primary warning") || strings.Contains(text, "booking") {
+	if text := startup(session); !strings.Contains(text, "Primary warning") || !strings.Contains(text, "booking") {
 		t.Fatal(text)
 	}
 	check("current", "--apply")

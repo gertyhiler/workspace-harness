@@ -22,19 +22,20 @@ type Options struct {
 	Args                                        []string
 }
 type Result struct {
-	Version   int      `json:"version"`
-	Status    string   `json:"status"`
-	Workspace string   `json:"workspace"`
-	Items     []Item   `json:"items"`
-	Warnings  []string `json:"warnings"`
-	Code      int      `json:"-"`
+	Version        int      `json:"version"`
+	Status         string   `json:"status"`
+	Workspace      string   `json:"workspace"`
+	Items          []Item   `json:"items"`
+	Warnings       []string `json:"warnings"`
+	Code           int      `json:"-"`
+	candidateCount int
 }
 
 func result(status string, code int, items ...Item) Result {
 	if items == nil {
 		items = []Item{}
 	}
-	return Result{1, status, "", items, []string{}, code}
+	return Result{Version: 1, Status: status, Items: items, Warnings: []string{}, Code: code}
 }
 func fail(code int, e error) Result {
 	r := result("error", code)
@@ -95,7 +96,7 @@ func Run(args []string) int {
 		return 0
 	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | add URL [--workspace ID] [--group ID] [--remote] | remove ID [--purge] [--apply] | completion fish | ph [all|PROJECT] | context [ID] [--startup] | resolve QUERY | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
+		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | add URL [--workspace ID] [--group ID] [--remote] | remove ID [--purge] [--apply] | completion fish | ph [all|PROJECT] | context [ID] [--startup] | resolve QUERY | suggestions | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
 		return 0
 	}
 	if len(args) == 2 && args[1] == "--help" && (args[0] == "add" || args[0] == "remove") {
@@ -131,14 +132,22 @@ func Run(args []string) int {
 	if o.JSON || slices.Contains(args, "--json") {
 		json.NewEncoder(os.Stdout).Encode(r)
 	} else {
-		if r.Workspace != "" {
-			fmt.Println("#", r.Workspace, "·", r.Status)
+		summary := ""
+		if len(o.Args) > 0 && o.Args[0] == "resolve" {
+			summary = resolveText(r)
 		}
-		if len(o.Args) > 0 && o.Args[0] == "ph" && len(r.Items) > 0 && r.Items[0]["workspace"] != nil {
-			printPH(os.Stdout, r.Items)
+		if summary != "" {
+			fmt.Print(summary)
 		} else {
-			for _, i := range r.Items {
-				fmt.Println(line(i))
+			if r.Workspace != "" {
+				fmt.Println("#", r.Workspace, "·", r.Status)
+			}
+			if len(o.Args) > 0 && o.Args[0] == "ph" && len(r.Items) > 0 && r.Items[0]["workspace"] != nil {
+				printPH(os.Stdout, r.Items)
+			} else {
+				for _, i := range r.Items {
+					fmt.Println(line(i))
+				}
 			}
 		}
 		for _, w := range r.Warnings {
@@ -278,6 +287,11 @@ func (s *Session) query(o Options, bad Result) Result {
 			return fail(1, e)
 		}
 		return ok(items...)
+	case "suggestions":
+		if len(a) != 1 {
+			return bad
+		}
+		return s.suggestions()
 	case "projects":
 		var items []Item
 		for _, p := range s.M.Projects {
@@ -297,39 +311,12 @@ func (s *Session) query(o Options, bad Result) Result {
 		if len(a) != 2 {
 			return bad
 		}
-		matches := s.M.Match(a[1], group, s.Current)
-		if len(matches) == 0 && a[0] == "resolve" && group == "" {
-			var selected string
-			for id, g := range s.M.Groups {
-				if g.Matches(model.Fold(a[1])) {
-					if selected != "" {
-						return result("ambiguous group", 4)
-					}
-					selected = id
-				}
-			}
-			if selected != "" {
-				return s.context(model.Project{}, selected, false)
-			}
+		if o.Group == "" {
+			group = ""
 		}
-		if len(matches) == 0 {
-			return result("no match", 3)
-		}
-		if len(matches) > 1 {
-			var items []Item
-			for _, v := range matches {
-				items = append(items, s.item(v))
-			}
-			return result("ambiguous", 4, items...)
-		}
-		p := matches[0]
-		if a[0] == "context" {
-			return s.context(p, group, false)
-		}
-		if a[0] == "resolve" {
-			return ok(s.item(p))
-		}
-		return ok(s.neighbors(p, o.Reverse)...)
+		r := s.navigate(o, group)
+		s.recordSearch(o, group, r)
+		return r
 	}
 	return bad
 }
