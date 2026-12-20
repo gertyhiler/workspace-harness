@@ -2,7 +2,7 @@
 
 **One map for the repositories you work on together.** WH is an offline-first CLI for developers and coding agents. Start in a frontend checkout, find the service that owns reservations and check which worktree you are about to edit.
 
-[v0.11.0 · Early Access](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.11.0) · [Install](#install) · [Setup prompt](#setup-prompt) · [Manual setup](#manual-setup) · [Commands](#commands) · [Русский](README.ru.md)
+[v0.12.0 · Early Access](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.12.0) · [Install](#install) · [Setup prompt](#setup-prompt) · [Manual setup](#manual-setup) · [Commands](#commands) · [Русский](README.ru.md)
 
 ```sh
 wh resolve "web backend"
@@ -19,7 +19,7 @@ The first command looks for backends in the groups that contain `web`. The secon
 - **Orient agents.** One hook per client covers registered workspaces. Codex and OpenCode receive a short map at startup. Outside registered roots and verified worktrees the hook stays silent.
 - **Maintain a workspace.** Preview missing clones, inspect Git freshness and review recurring search misses. Optional profiles prepare trusted skills, roles and MCP servers.
 
-See [trusted worktree inputs](docs/workflows/worktree.md) for the 0.12 candidate.
+See [trusted worktree inputs](docs/workflows/worktree.md) for setup and recovery.
 
 ## Install
 
@@ -146,7 +146,7 @@ Restart the client. In Codex, check trust in `/hooks`. Open a fresh chat in `web
 
 ## What the agent receives
 
-Actual v0.11.0 startup text for the map above, with the root normalized to `/work/studio`. OpenCode receives plain text. Codex receives the same text in `hookSpecificOutput.additionalContext`.
+Actual v0.12.0 startup text for the map above, with the root normalized to `/work/studio`. OpenCode receives plain text. Codex receives the same text in `hookSpecificOutput.additionalContext`.
 
 ```text
 [WH workspace] workspace
@@ -175,7 +175,7 @@ Set `worktrees` relative to the workspace root. Project settings take priority o
 
 | Command | Purpose |
 |---|---|
-| `wh workspaces --json` | List registered roots and their status from any directory |
+| `wh workspaces --json` | List registered roots and mark the current workspace |
 | `wh projects` | List mapped projects |
 | `wh resolve "QUERY"` | Find projects by name, role or purpose |
 | `wh context [ID]` | Check paths, instructions and Git state |

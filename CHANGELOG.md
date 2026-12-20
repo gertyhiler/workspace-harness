@@ -2,11 +2,15 @@
 
 User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
 
-## 0.12.0 · Unreleased
+## [0.12.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.12.0) · 2026-12-20
 
 - Create and safely remove task checkouts under the scoped worktree root.
 - Share ignored links, copies and directories across trusted checkouts. Preview drift, recover per checkout and opt into Git post-checkout preparation.
 - Existing maps remain valid. Review [adoption and platform limits](docs/workflows/worktree.md) before enabling inputs.
+
+## [0.11.1](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.11.1) · 2026-12-20
+
+- Mark the current binding in `wh workspaces --json`, including nested roots and verified external worktrees. Use `--cwd PATH` to inspect another directory.
 
 ## [0.11.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.11.0) · 2026-12-20
 

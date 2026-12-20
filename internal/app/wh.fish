@@ -25,5 +25,5 @@ complete -c wh -n '__fish_seen_subcommand_from ph' -a all
 complete -c wh -n '__fish_seen_subcommand_from completion' -a fish
 complete -c wh -n '__fish_seen_subcommand_from init attach clone fingerprint pin' -F
 complete -c wh -n '__fish_seen_subcommand_from worktree add remove init attach workspaces discover scan projects context resolve suggestions dependencies ph adapter sync fingerprint clone bootstrap refresh doctor schedule main' -l json -d 'Machine-readable output'
-complete -c wh -n '__fish_seen_subcommand_from worktree add remove discover scan projects context resolve suggestions dependencies ph sync bootstrap refresh doctor schedule main' -l cwd -r -F -d 'Resolve from directory'
+complete -c wh -n '__fish_seen_subcommand_from worktree add remove workspaces discover scan projects context resolve suggestions dependencies ph sync bootstrap refresh doctor schedule main' -l cwd -r -F -d 'Resolve from directory'
 complete -c wh -n '__fish_seen_subcommand_from worktree' -a 'trust add remove install uninstall'

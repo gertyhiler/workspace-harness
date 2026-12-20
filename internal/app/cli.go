@@ -191,7 +191,7 @@ func execute(o Options) Result {
 		if len(a) != 1 || o.Group != "" {
 			return bad
 		}
-		return workspaces()
+		return workspaces(o.Cwd)
 	}
 	if a[0] == "ph" {
 		if len(a) > 2 {
