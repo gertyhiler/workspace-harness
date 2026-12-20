@@ -32,8 +32,10 @@ func startup(s *Session) string {
 			b.WriteString("Linked worktree. Preserve active checkout.\n")
 		}
 	}
-	if s.M.Worktrees != "" {
-		fmt.Fprintf(&b, "Use this root for new Git worktrees: %q\n", filepath.Join(s.Root, s.M.Worktrees))
+	if s.hasWorktreeOverrides() && s.Current.ID == "" {
+		b.WriteString("Check wh resolve ID for the project's worktree root.\n")
+	} else if dir := s.worktreePath(s.Current, ""); dir != "" {
+		fmt.Fprintf(&b, "Use this root for new Git worktrees: %q\n", dir)
 	}
 	warning := ""
 	if len(s.mainWarnings(s.Current)) > 0 {
@@ -262,4 +264,13 @@ func adapter(o Options) Result {
 		}
 	}
 	return ok(Item{"path": p, "operation": a[1], "status": state})
+}
+
+func (s *Session) hasWorktreeOverrides() bool {
+	for _, g := range s.M.Groups {
+		if g.Worktrees != "" {
+			return true
+		}
+	}
+	return slices.ContainsFunc(s.M.Projects, func(p model.Project) bool { return p.Worktrees != "" })
 }

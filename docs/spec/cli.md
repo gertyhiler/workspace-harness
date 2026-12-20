@@ -1,9 +1,10 @@
-# CLI · 0.10.0
+# CLI · 0.11.0
 
 See [operator guide](../workflows/operator.md) for setup, profile trust and rollback. Resolve from the current working directory unless `--cwd PATH` is supplied. Human output defaults to compact Markdown. Queries support `--json`. Never require an LLM.
 
 | First gate | Command | Effect |
 |---|---|---|
+| 0.11 | `wh workspaces` | List registered workspace roots and their status from any directory. |
 | 0.1 | `wh init ROOT` | Create a local binding and new map skeleton. Refuse overwrite. |
 | 0.1 | `wh attach MAP ROOT` | Validate an existing trusted local map and register the root without modifying project repos. |
 | 0.1 | `wh discover` | Inventory candidates read-only, including Git worktrees. |
@@ -24,6 +25,14 @@ See [operator guide](../workflows/operator.md) for setup, profile trust and roll
 | 0.4 | `wh schedule install` / `wh schedule remove` | Explicitly manage local scan and refresh jobs. |
 | 0.3 | `wh fingerprint DIR` | Hash a dedicated local capability payload. |
 | 0.3 | `wh launch CLIENT [ARGS]` | Start a client in its prepared profile. |
+
+## Registered workspaces
+
+`wh workspaces --json` reads the local registry and validates each binding and map offline. It does not scan repositories or require a current workspace. Version 1 returns an empty top-level `workspace` and one item per root sorted by absolute path. Use `root` as the binding key. IDs can repeat across checkouts.
+
+Each item has `root` and `status`. Only `ok` items include `id`, `name` and, if set, the absolute workspace default `worktrees`. Skip `missing` (root or map absent), `inaccessible` (permission denied) and `invalid` (changed binding, invalid map or other validation failure). Unavailable entries yield overall `warning` with exit 0. An empty registry returns `ok` and an empty list. Unreadable or malformed registry JSON returns `error` and exit 1.
+
+For a project, pass the returned root via `--cwd` to `wh resolve ID --json`. Project rows in resolve, projects, context and dependencies include the effective absolute `worktrees` when configured. The first context row follows the selected project or group, otherwise the workspace default.
 
 ## Query envelope
 

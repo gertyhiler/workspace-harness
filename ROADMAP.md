@@ -15,6 +15,7 @@ Milestones describe capability gates, not release dates. Each row includes all e
 | 0.8.0 | Add and remove projects | Exercise offline previews, guided registration, dependency checks and checkout recovery. |
 | 0.9.0 | Compact Codex and OpenCode startup | Verify root, project, linked worktree, warning and overflow cases without injecting inventory. |
 | 0.10.0 | Group-aware project navigation and local search feedback | Verify scoped role resolution, bounded startup maps, checkout availability, history retention and opt-out. |
+| 0.11.0 | Workspace inventory and scoped worktree roots | Verify mixed binding states, inheritance, conflicting memberships and old maps. |
 | 1.0.0 | Stable formats, migration guide, reproducible examples, packaging and support matrix | Resolve pilot findings, obtain operator acceptance, document rollback and compatibility, test signed or checksummed release artifacts on clean machines. |
 
 ## Release track

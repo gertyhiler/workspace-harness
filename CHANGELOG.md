@@ -2,6 +2,12 @@
 
 User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
 
+## [0.11.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.11.0) · 2026-12-20
+
+- List all registered workspace roots with `wh workspaces --json`, including missing or invalid bindings.
+- Override the default worktree root by group or project. Resolve the effective path with `wh resolve ID --json`.
+- Existing maps remain compatible. [Upgrade from 0.10.0](docs/workflows/operator.md#upgrade-from-0100).
+
 ## [0.10.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.10.0) · 2026-12-20
 
 - Resolve roles relative to a group or project and show checkout availability.

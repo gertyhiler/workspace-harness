@@ -1,6 +1,6 @@
 # Workspace Harness. Completion performs no network or repository operations.
 complete -c wh -f
-complete -c wh -n __fish_use_subcommand -a 'worktree add remove init attach discover scan projects context resolve suggestions dependencies ph adapter hook sync fingerprint launch clone bootstrap refresh doctor schedule main completion help'
+complete -c wh -n __fish_use_subcommand -a 'worktree add remove init attach workspaces discover scan projects context resolve suggestions dependencies ph adapter hook sync fingerprint launch clone bootstrap refresh doctor schedule main completion help'
 complete -c wh -n __fish_use_subcommand -l help -d 'Show commands'
 complete -c wh -n __fish_use_subcommand -l version -d 'Print version'
 complete -c wh -n '__fish_seen_subcommand_from add remove' -l workspace -x -d 'Registered workspace ID'
@@ -24,6 +24,6 @@ complete -c wh -n '__fish_seen_subcommand_from main' -a 'all pin install remove'
 complete -c wh -n '__fish_seen_subcommand_from ph' -a all
 complete -c wh -n '__fish_seen_subcommand_from completion' -a fish
 complete -c wh -n '__fish_seen_subcommand_from init attach clone fingerprint pin' -F
-complete -c wh -n '__fish_seen_subcommand_from worktree add remove init attach discover scan projects context resolve suggestions dependencies ph adapter sync fingerprint clone bootstrap refresh doctor schedule main' -l json -d 'Machine-readable output'
-complete -c wh -n '__fish_seen_subcommand_from add remove discover scan projects context resolve suggestions dependencies ph sync bootstrap refresh doctor schedule main' -l cwd -r -F -d 'Resolve from directory'
+complete -c wh -n '__fish_seen_subcommand_from worktree add remove init attach workspaces discover scan projects context resolve suggestions dependencies ph adapter sync fingerprint clone bootstrap refresh doctor schedule main' -l json -d 'Machine-readable output'
+complete -c wh -n '__fish_seen_subcommand_from worktree add remove discover scan projects context resolve suggestions dependencies ph sync bootstrap refresh doctor schedule main' -l cwd -r -F -d 'Resolve from directory'
 complete -c wh -n '__fish_seen_subcommand_from worktree' -a 'trust add remove install uninstall'

@@ -61,10 +61,11 @@ func (s *Session) worktree(o Options, bad Result) Result {
 	if !model.InputPath(branch) || strings.HasPrefix(branch, "-") || git(root, "check-ref-format", "--branch", branch) != branch {
 		return fail(2, errors.New("invalid branch"))
 	}
-	if !model.InputPath(s.M.Worktrees) {
+	worktrees, err := s.M.WorktreeRoot(p)
+	if err != nil || !model.InputPath(worktrees) {
 		return fail(5, errors.New("configure worktrees in workspace.yaml"))
 	}
-	dest, e := model.Resolve(s.Root, s.M.Worktrees+"/"+p.ID+"/"+branch)
+	dest, e := model.Resolve(s.Root, worktrees+"/"+p.ID+"/"+branch)
 	if e != nil || !s.allowed(dest) {
 		return fail(5, errors.New("unsafe worktree destination"))
 	}
