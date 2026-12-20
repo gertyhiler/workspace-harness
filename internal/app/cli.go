@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const Version = "0.10.0"
+const Version = "0.11.0"
 
 type Options struct {
 	Cwd, Group, Rollback                        string
@@ -96,7 +96,7 @@ func Run(args []string) int {
 		return 0
 	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | discover | scan | projects | add URL [--workspace ID] [--group ID] [--remote] | remove ID [--purge] [--apply] | completion fish | ph [all|PROJECT] | context [ID] [--startup] | resolve QUERY | suggestions | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
+		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | workspaces | discover | scan | projects | add URL [--workspace ID] [--group ID] [--remote] | remove ID [--purge] [--apply] | completion fish | ph [all|PROJECT] | context [ID] [--startup] | resolve QUERY | suggestions | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
 		return 0
 	}
 	if len(args) == 2 && args[1] == "--help" && (args[0] == "add" || args[0] == "remove") {
@@ -186,6 +186,12 @@ func execute(o Options) Result {
 		o.Reverse && a[0] != "dependencies" ||
 		o.Refresh && (a[0] != "schedule" || len(a) != 2 || a[1] != "install") {
 		return bad
+	}
+	if a[0] == "workspaces" {
+		if len(a) != 1 || o.Group != "" {
+			return bad
+		}
+		return workspaces()
 	}
 	if a[0] == "ph" {
 		if len(a) > 2 {
@@ -327,6 +333,9 @@ func (s *Session) item(p model.Project) Item {
 		active = s.Active
 	}
 	item := Item{"checkout": p.Checkout, "id": p.ID, "name": p.Name, "description": p.Description, "path": active, "canonical": path, "role": p.Role, "groups": p.Groups, "exists": directory(active)}
+	if dir := s.worktreePath(p, ""); dir != "" {
+		item["worktrees"] = dir
+	}
 	if p.Remote() {
 		item["origin"] = p.Origin
 	}
@@ -345,11 +354,27 @@ func (s *Session) neighbors(p model.Project, reverse bool) []Item {
 	}
 	return items
 }
+func (s *Session) worktreePath(p model.Project, group string) string {
+	dir, err := s.M.WorktreeRoot(p)
+	if err != nil {
+		return ""
+	} // Load rejects conflicting memberships.
+	if p.ID == "" {
+		if g := s.M.GroupWorktrees(group); g != "" {
+			dir = g
+		}
+	}
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(s.Root, dir)
+}
+
 func (s *Session) context(p model.Project, group string, start bool) Result {
 	m := s.M
 	root := Item{"id": m.ID, "name": m.Name, "root": s.Root, "default_group": m.Default}
-	if m.Worktrees != "" {
-		root["worktrees"] = filepath.Join(s.Root, m.Worktrees)
+	if dir := s.worktreePath(p, group); dir != "" {
+		root["worktrees"] = dir
 	}
 	if w := s.mainWarnings(p); len(w) > 0 {
 		root["main_warnings"] = w

@@ -10,6 +10,9 @@
     "name": {
       "$ref": "#/$defs/text"
     },
+    "worktrees": {
+      "$ref": "#/$defs/path"
+    },
     "aliases": {
       "type": "array",
       "items": {
