@@ -156,3 +156,25 @@ func TestFeedbackRequiresFreshSelection(t *testing.T) {
 		t.Fatal("wrong project")
 	}
 }
+
+func TestSearchRejectsRedirectedState(t *testing.T) {
+	root := fixture(t)
+	t.Setenv("WH_QUERY_LOG", "1")
+	s, _ := openSession(root)
+	outside := t.TempDir()
+	parent := filepath.Dir(s.searchDir())
+	if err := os.MkdirAll(filepath.Dir(parent), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, parent); err != nil {
+		t.Skip(err)
+	}
+	target := filepath.Join(outside, filepath.Base(s.searchDir()))
+	old := filepath.Join(target, "2020-01-01.jsonl")
+	write(t, old, "preserve")
+	run(t, root, 0, "resolve", "web")
+	run(t, root, 1, "suggestions")
+	if entries, err := os.ReadDir(target); err != nil || len(entries) != 1 || !exists(old) {
+		t.Fatal(entries, err)
+	}
+}

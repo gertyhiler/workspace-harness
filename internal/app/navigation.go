@@ -53,14 +53,14 @@ func (s *Session) roleReferences(q string) []roleReference {
 	var refs []roleReference
 	for _, i := range []int{0, len(terms) - 1} {
 		role := roleTerm(terms[i])
-		if !slices.ContainsFunc(s.M.Projects, func(p model.Project) bool { return p.Role == role }) {
+		if !slices.ContainsFunc(s.M.Projects, func(p model.Project) bool { return p.Role == role || p.Role == terms[i] }) {
 			continue
 		}
 		ref := terms[:i]
 		if i == 0 {
 			ref = terms[1:]
 		}
-		refs = append(refs, roleReference{role, strings.Join(ref, " ")})
+		refs = append(refs, roleReference{terms[i], strings.Join(ref, " ")})
 	}
 	return refs
 }
@@ -93,26 +93,33 @@ func (s *Session) navigate(o Options, explicit string) Result {
 		return s.matched(o, []model.Project{p}, "id", explicit)
 	}
 	refs := s.roleReferences(q)
-	if explicit == "" {
-		if role, groups := s.qualifiedRole(refs); len(groups) > 0 {
-			if len(groups) > 1 {
-				return result("ambiguous group", 4)
+	if role, groups := s.qualifiedRole(refs); len(groups) > 0 {
+		if len(groups) > 1 {
+			return result("ambiguous group", 4)
+		}
+		group := groups[0]
+		if explicit != "" {
+			switch {
+			case s.M.Member(model.Project{Groups: []string{explicit}}, group):
+				group = explicit
+			case !s.M.Member(model.Project{Groups: []string{group}}, explicit):
+				return noProject()
 			}
-			explicit, q = groups[0], role
-			refs = nil
-		} else if cmd == "resolve" {
-			var selected string
-			for id, g := range s.M.Groups {
-				if g.Matches(q) {
-					if selected != "" {
-						return result("ambiguous group", 4)
-					}
-					selected = id
+		}
+		explicit, q = group, role
+		refs = nil
+	} else if explicit == "" && cmd == "resolve" {
+		var selected string
+		for id, g := range s.M.Groups {
+			if g.Matches(q) {
+				if selected != "" {
+					return result("ambiguous group", 4)
 				}
+				selected = id
 			}
-			if selected != "" {
-				return s.context(model.Project{}, selected, false)
-			}
+		}
+		if selected != "" {
+			return s.context(model.Project{}, selected, false)
 		}
 	}
 	if cmd == "resolve" {
@@ -122,12 +129,12 @@ func (s *Session) navigate(o Options, explicit string) Result {
 	}
 	role := roleTerm(q)
 	terms := discoveryTerms(q)
-	if cmd != "resolve" || slices.ContainsFunc(s.M.Projects, func(p model.Project) bool { return p.Role == role }) {
+	if cmd != "resolve" || slices.ContainsFunc(s.M.Projects, func(p model.Project) bool { return p.Role == role || p.Role == q }) {
 		terms = nil
 	}
 	var hints []model.Project
 	for _, scope := range []string{"group", "dependency", "workspace"} {
-		var names, roles, descriptions, keywords, typos []model.Project
+		var names, literal, roles, descriptions, keywords, typos []model.Project
 		for _, p := range s.M.Projects {
 			if explicit != "" {
 				if !s.M.Member(p, explicit) {
@@ -139,6 +146,8 @@ func (s *Session) navigate(o Options, explicit string) Result {
 			switch {
 			case p.Matches(q):
 				names = append(names, p)
+			case p.Role == q:
+				literal = append(literal, p)
 			case p.Role == role:
 				roles = append(roles, p)
 			case len(terms) > 0:
@@ -157,6 +166,8 @@ func (s *Session) navigate(o Options, explicit string) Result {
 		switch {
 		case len(names) > 0:
 			return s.matched(o, names, "exact", explicit)
+		case len(literal) > 0:
+			return s.matched(o, literal, "role", explicit)
 		case len(roles) > 0:
 			return s.matched(o, roles, "role", explicit)
 		case len(descriptions) > 0:

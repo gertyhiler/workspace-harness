@@ -60,7 +60,11 @@ func startup(s *Session) string {
 			if p.Remote() {
 				mode = " (remote)"
 			}
-			line := fmt.Sprintf("- %q %s %q%s %q\n", p.Groups, p.ID, p.Role, mode, p.Description)
+			purpose := p.Description
+			if strings.Contains(purpose, "://") || strings.ContainsAny(purpose, "?@") || sensitiveTerm.MatchString(purpose) {
+				purpose = "[omitted]"
+			}
+			line := fmt.Sprintf("- %q %s %q%s %q\n", p.Groups, p.ID, p.Role, mode, purpose)
 			if b.Len()+len(line)+len(more) > hookLimit {
 				b.WriteString(more)
 				return b.String()

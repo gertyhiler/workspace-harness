@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -66,4 +67,23 @@ func TestResolveRemoteSummary(t *testing.T) {
 	if !strings.Contains(out, "exists=false") || !strings.Contains(out, "origin=https://example.org/project.git") {
 		t.Fatal(out)
 	}
+}
+
+func TestLiteralRoleAndNestedQualifier(t *testing.T) {
+	root := fixture(t)
+	write(t, filepath.Join(root, ".workspace-harness", "projects", "legacy.yaml"), "id: legacy\nname: Legacy\npath: legacy\nrole: back\ngroups: [services]\ndescription: Legacy service\n")
+	for _, q := range []string{"back", "back services", "web back"} {
+		r := run(t, root, 0, "resolve", q)
+		if r.Items[0]["id"] != "legacy" {
+			t.Fatal(q, r)
+		}
+	}
+	run(t, root, 0, "context", "back")
+	for _, pair := range [][2]string{{"backend services", "travel"}, {"backend services", "services"}, {"backend travel", "services"}} {
+		r := run(t, root, 4, "resolve", pair[0], "--group", pair[1])
+		if len(r.Items) != 2 {
+			t.Fatal(r)
+		}
+	}
+	run(t, root, 3, "resolve", "backend services", "--group", "editorial")
 }

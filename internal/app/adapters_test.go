@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -84,9 +85,27 @@ func TestProgressiveStartup(t *testing.T) {
 	}
 	s.Current = s.M.Find("web")
 	s.Active = s.path(s.Current)
-	check(startup(s), "Active: web", "travel", "booking", "Prepares invoices", "standard repository discovery", filepath.Join(root, ".worktrees"))
+	check(startup(s), "Active: web", "travel", "booking", "Prepares invoices", "standard repository discovery", strconv.Quote(filepath.Join(root, ".worktrees")))
 	s.Active = filepath.Join(root, "outside-branch")
 	check(startup(s), "outside-branch", "Linked worktree")
 	s.Active = strings.Repeat("長", hookLimit)
 	check(startup(s), "Long paths")
+}
+
+func TestStartupOmitsSensitiveDescriptions(t *testing.T) {
+	root := fixture(t)
+	file := filepath.Join(root, ".workspace-harness", "projects", "web.yaml")
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, file, strings.Replace(string(data), "Displays trips and starts reservations.", "See https://person:example@example.org/path?private=value", 1))
+	event, _ := json.Marshal(Item{"cwd": root})
+	for _, client := range []string{"codex", "opencode"} {
+		var out bytes.Buffer
+		hook(client, bytes.NewReader(event), &out)
+		if !strings.Contains(out.String(), "[omitted]") || strings.Contains(out.String(), "example.org") || strings.Contains(out.String(), "private=value") {
+			t.Fatal(client, out.String())
+		}
+	}
 }

@@ -96,21 +96,66 @@ func (s *Session) recordSearch(o Options, group string, r Result) {
 
 const searchDays = 30
 
-func appendSearch(dir string, e searchEvent) error {
-	if !filepath.IsAbs(dir) {
-		return fs.ErrInvalid
+// Anchor state operations to directory handles, including retention and reads.
+// Reject links at each level below the user-configured state directory.
+func searchRoot(dir string, create bool) (*os.Root, error) {
+	state := location("state")
+	if !filepath.IsAbs(state) || filepath.Dir(dir) != filepath.Join(state, "search") {
+		return nil, fs.ErrInvalid
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if create {
+		if err := os.MkdirAll(state, 0700); err != nil {
+			return nil, err
+		}
+	}
+	info, err := os.Lstat(state)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fs.ErrInvalid
+	}
+	root, err := os.OpenRoot(state)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"search", filepath.Base(dir)} {
+		if create {
+			if err := root.Mkdir(name, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
+				root.Close()
+				return nil, err
+			}
+		}
+		info, err := root.Lstat(name)
+		if err != nil {
+			root.Close()
+			return nil, err
+		}
+		if !info.IsDir() {
+			root.Close()
+			return nil, fs.ErrInvalid
+		}
+		child, err := root.OpenRoot(name)
+		root.Close()
+		if err != nil {
+			return nil, err
+		}
+		root = child
+	}
+	return root, nil
+}
+
+func appendSearch(dir string, e searchEvent) error {
+	root, err := searchRoot(dir, true)
+	if err != nil {
 		return err
 	}
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+	defer root.Close()
+	name := e.At.Format(time.DateOnly) + ".jsonl"
+	if info, err := root.Lstat(name); err == nil && !info.Mode().IsRegular() {
 		return fs.ErrInvalid
 	}
-	path := filepath.Join(dir, e.At.Format(time.DateOnly)+".jsonl")
-	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
-		return fs.ErrInvalid
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
@@ -119,13 +164,13 @@ func appendSearch(dir string, e searchEvent) error {
 		return err
 	}
 	// Only remove our own dated files, including after a period of inactivity.
-	entries, err := os.ReadDir(dir)
+	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
 		if expiredSearch(entry.Name(), e.At) && entry.Type().IsRegular() {
-			_ = os.Remove(filepath.Join(dir, entry.Name()))
+			_ = root.Remove(entry.Name())
 		}
 	}
 	return nil
@@ -136,8 +181,8 @@ func expiredSearch(name string, now time.Time) bool {
 	return err == nil && day.Before(now.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1-searchDays))
 }
 
-func readSearch(path string, visit func(searchEvent)) error {
-	info, err := os.Lstat(path)
+func readSearch(root *os.Root, path string, visit func(searchEvent)) error {
+	info, err := root.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -147,7 +192,7 @@ func readSearch(path string, visit func(searchEvent)) error {
 	if !info.Mode().IsRegular() {
 		return fs.ErrInvalid
 	}
-	f, err := os.Open(path)
+	f, err := root.Open(path)
 	if err != nil {
 		return err
 	}
@@ -222,9 +267,17 @@ func (s *Session) suggestions() Result {
 			pending[e.Session] = e
 		}
 	}
+	root, err := searchRoot(s.searchDir(), false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ok()
+	}
+	if err != nil {
+		return fail(1, errors.New("cannot read local search history"))
+	}
+	defer root.Close()
 	for i := searchDays - 1; i >= 0; i-- {
-		path := filepath.Join(s.searchDir(), now.AddDate(0, 0, -i).Format(time.DateOnly)+".jsonl")
-		if err := readSearch(path, visit); err != nil {
+		path := now.AddDate(0, 0, -i).Format(time.DateOnly) + ".jsonl"
+		if err := readSearch(root, path, visit); err != nil {
 			return fail(1, errors.New("cannot read local search history"))
 		}
 	}

@@ -23,14 +23,22 @@ func (s *Session) relativeRole(o Options, refs []roleReference, explicit string)
 			}
 			groups = anchor.Groups
 		}
-		var hits []model.Project
+		var hits, fallback []model.Project
 		for _, p := range s.M.Projects {
-			if p.Role != r.role || (explicit != "" && !s.M.Member(p, explicit)) {
+			if explicit != "" && !s.M.Member(p, explicit) {
 				continue
 			}
 			if slices.ContainsFunc(groups, func(g string) bool { return s.M.Member(p, g) }) {
-				hits = append(hits, p)
+				switch p.Role {
+				case r.role:
+					hits = append(hits, p)
+				case roleTerm(r.role):
+					fallback = append(fallback, p)
+				}
 			}
+		}
+		if len(hits) == 0 {
+			hits = fallback
 		}
 		if len(hits) == 0 {
 			return noProject(), true
