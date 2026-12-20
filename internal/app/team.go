@@ -234,6 +234,7 @@ func (s *Session) doctor() Result {
 			warn(p.ID + ": last transfer failed")
 		}
 	}
+	combine(&result, s.reconcile(Options{Dry: true}, true))
 	plan := s.sync(Options{Dry: true})
 	result.Items = append(result.Items, plan.Items...)
 	if plan.Code != 0 {
