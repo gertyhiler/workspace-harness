@@ -2,7 +2,7 @@
 
 User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
 
-## 0.11.1
+## [0.11.1](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.11.1) · 2026-12-20
 
 - Mark the current binding in `wh workspaces --json`, including nested roots and verified external worktrees. Use `--cwd PATH` to inspect another directory.
 
