@@ -1,15 +1,15 @@
-# Operator guide · 0.11.1
+# Operator guide · 0.12.0
 
 Build with Go 1.25+ and have Git on PATH. Use a stable binary location before installing hooks. Keep a separate Git repository for each shared map. Check the [format](../spec/config.md) and review source, paths, knowledge pointers and origins before binding it. Separate copies can be bound to different roots. Only the innermost registered root applies.
 
 ## Install the CLI
 
-Download the archive for your operating system and CPU from [v0.11.1](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.11.1) along with `SHA256SUMS`. Use amd64 for Intel or AMD x86-64 and arm64 for Apple Silicon or Linux ARM64. The archives contain an unsigned binary, the MIT license and a synthetic studio example. Git is required for repository operations. No hooks or schedules are installed by extracting the archive.
+Download the archive for your operating system and CPU from [v0.12.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.12.0) along with `SHA256SUMS`. Use amd64 for Intel or AMD x86-64 and arm64 for Apple Silicon or Linux ARM64. The archives contain an unsigned binary, the MIT license and a synthetic studio example. Git is required for repository operations. No hooks or schedules are installed by extracting the archive.
 
 For example, on Apple Silicon run these commands in the download directory after checking that the destination does not contain another `wh` installation.
 
 ```sh
-archive=wh_0.11.1_darwin_arm64.tar.gz
+archive=wh_0.12.0_darwin_arm64.tar.gz
 grep "  $archive$" SHA256SUMS | shasum -a 256 -c - &&
   mkdir -p wh-demo && tar -xzf "$archive" -C wh-demo &&
   mkdir -p "$HOME/.local/bin" &&
@@ -17,7 +17,7 @@ grep "  $archive$" SHA256SUMS | shasum -a 256 -c - &&
 "$HOME/.local/bin/wh" --version
 ```
 
-On Linux select the matching Linux archive and use `sha256sum -c -`. For Windows amd64 compare `Get-FileHash .\wh_0.11.1_windows_amd64.zip -Algorithm SHA256` with the matching line in SHA256SUMS before extracting. The Windows build is experimental. Client integration and Task Scheduler have not been verified on Windows.
+On Linux select the matching Linux archive and use `sha256sum -c -`. For Windows amd64 compare `Get-FileHash .\wh_0.12.0_windows_amd64.zip -Algorithm SHA256` with the matching line in SHA256SUMS before extracting. The Windows build is experimental. Client integration and Task Scheduler have not been verified on Windows.
 
 To try the extracted example on macOS or Linux, change to the extracted directory and run:
 
@@ -128,3 +128,7 @@ Run `wh suggestions` or `wh suggestions --json` inside the workspace. Review the
 - A session key is derived from `WH_SESSION_ID`, otherwise `CODEX_THREAD_ID`. Use a unique ID per interactive session. Without one only counts are available. A follow-up is the next recorded project selection in that session within five minutes from the same active project and groups. WH cannot see a repository opened solely with shell tools.
 - Three misses (no match or suggestion) for the same term and context surface in the report. At least two follow-ups must agree with no conflicting target to suggest an alias destination. A follow-up is a hint, not proof of intent.
 - New files use mode 0600 on Unix. WH reads the latest 30 UTC calendar days and expires older daily files on the next logged lookup for that workspace. To forget a workspace's search history, remove only its dated JSONL files. No telemetry is transmitted.
+
+## Checkout inputs and Git worktrees
+
+Follow the [adoption, recovery and removal guide](worktree.md) for version 0.12.

@@ -1,0 +1,74 @@
+# Prepare local inputs for Git checkouts
+
+WH 0.12 uses map v1 with optional fields. Upgrade all readers before adding fields. A project without declarations or earlier receipts has no preparation step. The repository still builds independently of WH. Keep its normal manual setup instructions and ignore local inputs in every branch.
+
+## Example
+
+Use synthetic values for a rehearsal. In the workspace root put a test file at `private/demo/key` and a separate one at `private/catalog/key`. Keep both outside version control. In each project commit ignore rules for `.agent-local/`, `.env.local` and `.sandbox/` before adoption. The following blocks are separate files.
+
+Workspace configuration in `workspace.yaml`
+
+```yaml
+version: 1
+id: shop
+name: Demo shop
+worktrees: .worktrees
+worktree_base: main
+inputs:
+  - {kind: directory, target: .sandbox, mode: "0700"}
+```
+
+Shared inputs in `groups/services.yaml`
+
+```yaml
+id: services
+name: Services
+inputs:
+  - {kind: directory, target: .agent-local, mode: "0700"}
+  - {kind: symlink, source: private/demo/key, target: .agent-local/key}
+  - {kind: copy, source: private/demo/key, target: .env.local}
+```
+
+A project override in `projects/catalog.yaml`
+
+```yaml
+id: catalog
+name: Catalog
+description: Serves products
+role: backend
+groups: [services]
+path: services/catalog
+exclude_inputs: [.env.local]
+inputs:
+  - {kind: symlink, source: private/catalog/key, target: .agent-local/key}
+```
+
+A second project in `projects/search.yaml`
+
+```yaml
+id: search
+name: Search
+description: Indexes products
+role: backend
+groups: [services]
+path: services/search
+```
+
+Catalog receives the project link and both directories. Search receives the shared link, private copy and both directories. A standalone clone outside this binding receives nothing. For a manual setup, create the ignored directories and supply the files yourself. WH reports existing objects as unmanaged. Move those aside yourself before adopting the paths.
+
+## Adoption and recovery
+
+1. Review every applicable declaration and the repositories that will receive the inputs. Run `wh worktree trust` to check the binding. Use `wh worktree trust --apply` once per workspace root, map directory and ID. This authorizes future map changes and new projects. Restrict who can edit the map and sources.
+2. Run `wh sync --dry-run`, then `wh sync`. Profile sync runs first with its own journal. Inputs cover primary and verified linked checkouts, including external paths. Each changed checkout reports its own journal ID. A second healthy sync has no input actions.
+3. To prepare future ordinary Git checkouts, preview `wh worktree install catalog`, check the hook path and repeat with `--apply`. Use `wh worktree uninstall catalog --apply` before moving or replacing the CLI. The wrapper calls the absolute executable. Keep the same local WH configuration available to the Git process.
+4. Run `wh worktree add catalog feat/search --dry-run` then omit the preview flag to create a new branch. Alternatively use `git -C services/catalog worktree add -b feat/other ../other main`. Git runs its normal hooks. WH never runs project setup. A failed hook can leave a checkout behind. Inspect `git worktree list` from the repository and use `wh sync` after resolving the problem.
+5. Use `wh doctor --json` to inspect ownership, origin, status and hook conflicts. Repair missing sources at their original location. Move aside unmanaged files only after review. Restore changed managed files manually or leave them untouched. Rerun the preview. Clients bypassing hooks need explicit sync.
+6. Run `wh sync --rollback ID` with the latest input journal for one checkout. An interrupted operation is reported with its ID on preview. WH compares the staged and previous identities before continuing. Inspect any ambiguous objects or leftover private staging files manually. When a rotated source cannot reproduce previous copy bytes, WH preserves the current object. Supply the previous source to retry. Rollback leaves declarations in place, so the next sync can reapply them.
+7. To retire inputs, uninstall hooks, remove declarations while the project remains registered, preview and sync. Only unchanged owned objects and empty owned directories are removed. Keep the local state until cleanup finishes.
+8. To retire a task checkout, run `wh worktree remove catalog feat/search` from outside the checkout. Repeat with `--apply` after reviewing the path. Stop concurrent work first. Git keeps the branch. Dirty files, extra ignored paths, hidden index flags, operations in progress and changed inputs block removal. WH never forces Git removal.
+
+## Hook behavior and limits
+
+The wrapper runs on branch checkouts before the previous executable post-checkout hook. It forwards arguments and preserves that hook's exit status, even on preparation errors. The previous hook stays alongside it as `post-checkout.wh-original`. WH leaves core.hooksPath unchanged. Installation supports the default directory and existing absolute custom directories outside working trees. Inspect shared directories carefully. A conflicting wrapper, relative hook path or symlink needs manual integration. In a project-owned hook invoke `wh worktree post-checkout catalog --cwd /absolute/workspace` from the checkout before setup on branch events, or use explicit sync. Session hooks are independent.
+
+Use standard Git metadata directories and a checkout on the same filesystem as its Git directory. WH stages inputs inside Git metadata before an atomic rename. A hard interruption can leave a private `wh-input-*` staging object there. Inspect it before cleanup. Separate Git administration directories are unsupported. File identities and locking currently support macOS and Linux. Windows builds reject preparation and worktree mutation. Symlinks require filesystem support and never fall back to copies. Directory links expose the source tree directly. Changes through a link can modify the shared input. Keep credential directories narrowly scoped. Avoid concurrent external edits during apply and removal. A WH writer lock serializes preparation per checkout, without locking out other programs.

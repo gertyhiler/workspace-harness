@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const Version = "0.11.1"
+const Version = "0.12.0"
 
 type Options struct {
 	Cwd, Group, Rollback                        string
@@ -96,7 +96,7 @@ func Run(args []string) int {
 		return 0
 	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | workspaces | discover | scan | projects | add URL [--workspace ID] [--group ID] [--remote] | remove ID [--purge] [--apply] | completion fish | ph [all|PROJECT] | context [ID] [--startup] | resolve QUERY | suggestions | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
+		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | workspaces | discover | scan | projects | add URL [--workspace ID] [--group ID] [--remote] | remove ID [--purge] [--apply] | completion fish | ph [all|PROJECT] | context [ID] [--startup] | resolve QUERY | suggestions | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nworktree trust | add|remove PROJECT BRANCH | install|uninstall PROJECT [--apply]\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
 		return 0
 	}
 	if len(args) == 2 && args[1] == "--help" && (args[0] == "add" || args[0] == "remove") {
@@ -179,8 +179,8 @@ func execute(o Options) Result {
 	if len(a) == 0 {
 		return bad
 	}
-	if o.Startup && (a[0] != "context" || len(a) != 1) || o.Dry && !slices.Contains([]string{"main", "sync", "adapter", "schedule", "bootstrap", "refresh"}, a[0]) ||
-		o.Apply && !slices.Contains([]string{"main", "adapter", "schedule", "bootstrap", "refresh", "sync"}, a[0]) ||
+	if o.Startup && (a[0] != "context" || len(a) != 1) || o.Dry && !slices.Contains([]string{"worktree", "main", "sync", "adapter", "schedule", "bootstrap", "refresh"}, a[0]) ||
+		o.Apply && !slices.Contains([]string{"worktree", "main", "adapter", "schedule", "bootstrap", "refresh", "sync"}, a[0]) ||
 		o.Rollback != "" && a[0] != "sync" ||
 		o.Group != "" && !slices.Contains([]string{"projects", "resolve", "dependencies", "context"}, a[0]) ||
 		o.Reverse && a[0] != "dependencies" ||
@@ -274,6 +274,8 @@ func (s *Session) query(o Options, bad Result) Result {
 		return s.schedule(o)
 	case "bootstrap", "refresh":
 		return s.transfer(o)
+	case "worktree":
+		return s.worktree(o, bad)
 	case "doctor":
 		if len(a) != 1 {
 			return bad
@@ -283,7 +285,7 @@ func (s *Session) query(o Options, bad Result) Result {
 		if len(a) != 1 {
 			return bad
 		}
-		return s.sync(o)
+		return s.syncAll(o)
 	case "scan", "discover":
 		if len(a) != 1 {
 			return bad

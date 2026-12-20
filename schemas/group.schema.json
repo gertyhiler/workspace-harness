@@ -42,6 +42,59 @@
     },
     "default_project": {
       "$ref": "#/$defs/id"
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "$ref": "#/$defs/path"
+              },
+              "kind": {
+                "enum": [
+                  "copy",
+                  "symlink"
+                ]
+              },
+              "source": {
+                "$ref": "#/$defs/path"
+              }
+            },
+            "required": [
+              "kind",
+              "target",
+              "source"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "$ref": "#/$defs/path"
+              },
+              "kind": {
+                "const": "directory"
+              },
+              "mode": {
+                "type": "string",
+                "pattern": "^07[0-7][0-7]$"
+              }
+            },
+            "required": [
+              "kind",
+              "target",
+              "mode"
+            ]
+          }
+        ]
+      }
     }
   },
   "required": [

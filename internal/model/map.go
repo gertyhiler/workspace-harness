@@ -28,6 +28,7 @@ type Link struct {
 	URL   string `json:"url,omitempty"`
 }
 type Entry struct {
+	Inputs       []Input  `json:"inputs,omitempty"`
 	Worktrees    string   `json:"worktrees,omitempty"`
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
@@ -36,6 +37,7 @@ type Entry struct {
 	Knowledge    []Link   `json:"knowledge,omitempty"`
 }
 type Workspace struct {
+	WorktreeBase string `json:"worktree_base,omitempty"`
 	Entry
 	Version int    `json:"version"`
 	Default string `json:"default_group,omitempty"`
@@ -46,7 +48,9 @@ type Group struct {
 	Default string `json:"default_project,omitempty"`
 }
 type Project struct {
-	File string `json:"-"`
+	WorktreeBase string   `json:"worktree_base,omitempty"`
+	Exclude      []string `json:"exclude_inputs,omitempty"`
+	File         string   `json:"-"`
 	Entry
 	Path         string   `json:"path"`
 	Role         string   `json:"role"`
@@ -323,7 +327,7 @@ func Load(dir, root string) (*Map, error) {
 	}
 	slices.SortFunc(m.Projects, func(a, b Project) int { return strings.Compare(a.ID, b.ID) })
 	m.Digest = fmt.Sprintf("%x", h.Sum(nil))
-	return m, nil
+	return m, m.validateInputs()
 }
 func (p Project) Remote() bool { return p.Checkout == "remote" }
 

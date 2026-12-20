@@ -58,3 +58,11 @@ checkout: remote
 ```
 
 The map remains offline. A remote dependency exposes its origin to agents for explicit lookup with the user's authorized tools. Verify the revision separately. Change the strategy to local and run `wh bootstrap` to preview, then `wh bootstrap --apply` to clone. Switching back preserves any existing checkout and local edits. Upgrade readers before adding this field to a shared map. Earlier CLIs reject unknown fields.
+
+## Checkout inputs in v1
+
+See the [two-project example](../workflows/worktree.md). Each optional `inputs` list declares unique checkout-relative targets. This is an exception to the workspace-relative path rule. Sources remain workspace-relative. Declare missing parent directories explicitly. Use `kind: directory` with a quoted mode from `"0700"` to `"0777"`, `kind: symlink` for a file or directory, or `kind: copy` for an independent regular file up to 16 MiB with mode 0600. Only ignored, untracked destinations outside Git metadata qualify.
+
+Combine workspace and all group ancestors. Equal declarations coalesce. Conflicts include both origins. Project inputs replace matching inherited targets and project `exclude_inputs` removes exact targets. A project cannot both override and exclude a target. A parent target must be a directory. Case-folded collisions fail.
+
+The project can override the workspace `worktree_base`. Set an explicit local branch. When remotes exist, configure an upstream and refresh first. WH compares the local and tracking commits offline. Remote freshness remains unknown. New checkout paths are the effective worktree root followed by project ID and branch name, preserving slash components.
