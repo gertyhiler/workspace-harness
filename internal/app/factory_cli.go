@@ -15,7 +15,7 @@ import (
 const factoryHelp = `wh factory · local pilot
   init [--cwd ROOT]                 trust reviewed workspace config and baseline labels
   preview [--cwd ROOT]              read matching labels without scheduling
-  start [--max-agents N] [--poll SECONDS]   foreground scheduler for initialized roots
+  start [--manual-only] [--max-agents N] [--poll SECONDS]   foreground scheduler for initialized roots
   stop                              stop scheduler, leave live Codex turns attached
   status [--json]                   durable machine queue
   inspect KEY [--project ID]        read ticket state only
@@ -74,7 +74,7 @@ func factoryCLI(args []string) error {
 				return fmt.Errorf("missing %s", k)
 			}
 			opts[k] = args[i]
-		case "--json", "--dry-run", "--apply", "--fresh":
+		case "--manual-only", "--json", "--dry-run", "--apply", "--fresh":
 			opts[k] = "yes"
 		default:
 			if strings.HasPrefix(k, "-") {
@@ -174,6 +174,9 @@ func factoryCLI(args []string) error {
 			return e
 		}
 		c.Close()
+		if opts["--manual-only"] != "" {
+			secs = 0
+		}
 		return q.serve(ctx, rs, cap, secs)
 	case "inspect", "enqueue":
 		if len(pos) != 1 || cmd == "enqueue" && opts["--workflow"] == "" {

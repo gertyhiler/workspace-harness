@@ -13,7 +13,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const pilotVersion = "0.12.0-factory.1"
+const pilotVersion = "0.12.0-factory.2"
 
 type trigger struct {
 	Label    string
@@ -21,13 +21,14 @@ type trigger struct {
 	Enabled  *bool
 }
 type policy struct {
-	Model    string
-	Effort   string `yaml:"reasoning_effort"`
-	Sandbox  string
-	Approval string
-	Minutes  int `yaml:"max_minutes"`
-	Tokens   int `yaml:"max_tokens"`
-	Attempts int `yaml:"max_attempts"`
+	RequireApproval *bool `yaml:"require_approval"`
+	Model           string
+	Effort          string `yaml:"reasoning_effort"`
+	Sandbox         string
+	Approval        string
+	Minutes         int `yaml:"max_minutes"`
+	Tokens          int `yaml:"max_tokens"`
+	Attempts        int `yaml:"max_attempts"`
 }
 type scope struct {
 	policy     `yaml:",inline"`
@@ -60,6 +61,9 @@ type route struct {
 func (r route) key() string    { return r.Root + "|" + r.ID }
 func (r route) digest() string { b, _ := json.Marshal(r); return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func (p *policy) apply(q policy) {
+	if q.RequireApproval != nil {
+		p.RequireApproval = q.RequireApproval
+	}
 	if q.Model != "" {
 		p.Model = q.Model
 	}
@@ -216,15 +220,6 @@ func factoryRoutes(root string) ([]route, error) {
 			}
 			pol := r.policy
 			pol.apply(over)
-			if pol.Sandbox == "" {
-				pol.Sandbox = "workspace-write"
-			}
-			if name == "triage" {
-				pol.Sandbox = "read-only"
-			}
-			if pol.Approval == "" {
-				pol.Approval = "on-request"
-			}
 			if pol.Attempts == 0 {
 				pol.Attempts = 3
 			}

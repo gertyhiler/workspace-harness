@@ -65,6 +65,11 @@ func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64,
 		if !ok || r.digest() != j.Policy || j.Due > now || j.Action != "" || !slices.Contains([]string{"queued", "retrying"}, j.State) || !s.fits(j, r, cap) {
 			continue
 		}
+		if j.Flow == "delivery" && slices.ContainsFunc(js, func(other factoryJob) bool {
+			return other.Route == j.Route && other.Issue == j.Issue && other.Flow == "triage" && other.State != "completed" && other.State != "cancelled"
+		}) {
+			continue
+		}
 		if best == -1 {
 			best = i
 			continue
@@ -123,6 +128,12 @@ func (q queue) handle(j *factoryJob, r route) {
 		j.Due = 0
 		j.Failures = 0
 		j.LastError = ""
+		j.DecisionTurn = ""
+		j.Draft = ""
+		j.Label = ""
+		j.Snapshot = ""
+		j.NoteID = 0
+		j.Posting = false
 		j.Attempts = 0
 		j.Seconds = 0
 		if a == "fresh" {
@@ -186,7 +197,7 @@ func (q queue) serve(parent context.Context, rs routes, cap, seconds int) error 
 		}
 		now := time.Now()
 		q.set("heartbeat", strconv.FormatInt(now.Unix(), 10))
-		if now.After(next) && !busy["poll"] {
+		if seconds > 0 && now.After(next) && !busy["poll"] {
 			launch("poll", func() error { q.poll(ctx, rs); return nil })
 			next = now.Add(time.Duration(seconds) * time.Second)
 		}
@@ -220,6 +231,12 @@ func (q queue) serve(parent context.Context, rs routes, cap, seconds int) error 
 			if j.Action != "" && (j.Turn == "" || j.Action == "boost") {
 				q.handle(&j, r)
 				js[i] = j
+				continue
+			}
+			if j.State == "waiting_input" && j.Turn == "" && j.DecisionTurn != "" && j.Flow == "triage" && r.Tracker == "gitlab" {
+				if j.Due <= now.Unix() {
+					launch(j.Key, func() error { q.follow(ctx, r, &j); return nil })
+				}
 				continue
 			}
 			if j.slot() {
@@ -296,7 +313,7 @@ func (q queue) status(rs routes, asJSON bool) {
 		}
 	}
 	for _, j := range js {
-		if r, ok := rs[j.Route]; !ok || r.digest() != j.Policy {
+		if r, ok := rs[j.Route]; (!ok || r.digest() != j.Policy) && j.State != "completed" && j.State != "cancelled" {
 			warnings = append(warnings, j.Key+" unavailable or changed policy")
 		}
 	}

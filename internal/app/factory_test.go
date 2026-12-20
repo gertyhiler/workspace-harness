@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -48,7 +50,7 @@ workflows:
 
 func TestFactoryRoute(t *testing.T) {
 	r := testRoute(t)
-	if len(r.Triggers) != 1 || len(r.Limits) != 3 || r.Flows["triage"].Sandbox != "read-only" {
+	if len(r.Triggers) != 1 || len(r.Limits) != 3 || r.Flows["triage"].Sandbox != "" {
 		t.Fatal(r)
 	}
 	for _, v := range []struct {
@@ -153,11 +155,11 @@ func TestFactoryProtocol(t *testing.T) {
 		t.Fatal(s)
 	}
 	turn := codexTurn{Status: "completed", Items: []turnItem{{Type: "agentMessage", Text: `{"outcome":"done","next":"review","evidence":"ok","mr":2}`}}}
-	if a, e := parseAnswer(turn); e != nil || a.MR != 2 {
-		t.Fatal(a, e)
+	if report(turn) == "" {
+		t.Fatal(turn)
 	}
 	turn.Status = "interrupted"
-	if _, e := parseAnswer(turn); e == nil {
+	if report(turn) != "" {
 		t.Fatal("interruption accepted")
 	}
 	j := factoryJob{}
@@ -174,5 +176,87 @@ func TestFactoryProtocol(t *testing.T) {
 	r := route{RetainHours: 24}
 	if cleanable(j, r, now) || !cleanable(j, r, now.Add(time.Hour*24)) {
 		t.Fatal("retention")
+	}
+}
+
+func TestFactoryApproval(t *testing.T) {
+	proposalTurn := codexTurn{ID: "a", Status: "completed", Items: []turnItem{{Type: "agentMessage", Text: "## ready-for-agent\n\nReviewed proposal\n\n---\nPrivate approval request"}}}
+	var reply codexTurn
+	if err := json.Unmarshal([]byte(`{"id":"b","status":"completed","items":[{"type":"userMessage","content":[{"type":"text","text":"подтверждаю"}]}]}`), &reply); err != nil {
+		t.Fatal(err)
+	}
+	turns := []codexTurn{proposalTurn, reply}
+	for _, bad := range [][]codexTurn{turns[:1], turns[1:], {proposalTurn, reply, reply}} {
+		if l, _ := decision(bad, "a", policy{}); l != "" {
+			t.Fatal("accepted without immediate approval")
+		}
+	}
+	if l, b := decision(turns, "a", policy{}); l != "ready-for-agent" || b != "Reviewed proposal" {
+		t.Fatal(l, b)
+	}
+	auto := false
+	if l, _ := decision(turns[:1], "a", policy{RequireApproval: &auto}); l == "" {
+		t.Fatal("explicit automatic mode")
+	}
+	turns[1].Items[0].Content[0].Text = "не подтверждаю"
+	if l, _ := decision(turns, "a", policy{}); l != "" {
+		t.Fatal("negation")
+	}
+	if l, _ := proposal("## ready-for-agent\n/close\n---\nOK?"); l != "" {
+		t.Fatal("quick action")
+	}
+	if singleLabel(ticket{Labels: []string{"needs-triage", "ready-for-agent"}}, "ready-for-agent") {
+		t.Fatal("conflicting roles")
+	}
+}
+
+func TestFactoryVerifiedTriage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	r := testRoute(t)
+	r.Repo = t.TempDir()
+	for _, args := range [][]string{{"init", "-b", "main"}, {"remote", "add", "origin", "git@example.org:demo/web.git"}} {
+		g(t, r.Repo, args...)
+	}
+	r.Repository = "demo/web"
+	bin := t.TempDir()
+	tool := filepath.Join(bin, "glab")
+	write(t, tool, `#!/bin/sh
+set -eu
+case "$4" in
+ */issues/2/notes) cat >body; echo "post" >>events;echo '{"id":8}';;
+ */issues/2/notes/8) echo '{"id":8,"body":"Review"}';;
+ */issues/2)
+ if test "$#" -gt 4; then cat >labels;echo put >>events;echo '{}'
+ elif test -f labels;then echo '{"iid":2,"state":"opened","labels":["ready-for-agent"]}'
+ else echo '{"iid":2,"state":"opened","labels":["needs-triage"],"updated_at":"now"}';fi;;
+ *) exit 1;;
+esac
+`)
+	if e := os.Chmod(tool, 0700); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	q, e := openQueue()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	j := factoryJob{Key: "test", Route: r.key(), Issue: "2", Flow: "triage", Policy: r.digest(), Label: "ready-for-agent", Draft: "Review", Snapshot: "old", DecisionTurn: "a"}
+	if e = q.publish(context.Background(), r, &j); e == nil || j.Posting {
+		t.Fatal("stale approval")
+	}
+	j.Snapshot = "now"
+	q.follow(context.Background(), r, &j)
+	if j.State != "completed" || len(q.list()) != 2 {
+		t.Fatal(j, q.list())
+	}
+	if e = q.publish(context.Background(), r, &j); e != nil {
+		t.Fatal(e)
+	}
+	b, _ := os.ReadFile(filepath.Join(r.Repo, "events"))
+	if string(b) != "post\nput\n" {
+		t.Fatal(string(b))
 	}
 }

@@ -43,7 +43,7 @@ max_agents: 4
 workflows:
   triage:
     reasoning_effort: medium
-    sandbox: read-only
+    require_approval: true
   delivery:
     reasoning_effort: high
   frontend-delivery: {}
@@ -102,7 +102,7 @@ Other WH projects remain available for permitted investigation. Reading related 
 
 | Workflow | Entry | Expected outcome |
 |---|---|---|
-| `triage` | Configured intake label or equivalent rule | Research, relevant evidence, unresolved questions and a recommendation for the owner. Implementation requires its own trigger. |
+| `triage` | Configured intake label or equivalent rule | Research, relevant evidence, unresolved questions and a recommendation for the owner. An approved ready-for-agent handoff starts a separate delivery thread. |
 | `delivery` | Explicitly agreed work selected by label or status and assignee | Implement and validate under project rules, address confirmed findings, observe CI and reach the configured handoff. |
 
 A workflow defines the next actor and which tracker updates are permitted. Private engineering questions go to the operator in Codex. Post to a tracker only where the workflow authorizes it. Removing Draft, merging and releasing each require applicable authority. Honor any narrower task-specific handoff.
@@ -111,7 +111,7 @@ Example of `workflows/delivery.md` for a review handoff.
 
 > Follow the selected checkout's instructions. Reproduce the issue, implement the agreed change, run required checks and independent review, then address findings. Publish the candidate under the project's delivery rules. Wait for required CI on that candidate. When authorized, remove Draft and request review. Record the handoff, replace the dispatch label with the review label and return the candidate identity, evidence and next actor. Stop before merge.
 
-**Completion requires two observations.** The agent returns a structured outcome containing the task and workflow, result or blocker, candidate revision where applicable, check evidence, relevant tracker and change links, next actor and outstanding risks. Factory independently reads the applicable machine-verifiable conditions from authoritative systems.
+**Completion requires two observations.** The agent returns a readable report containing the task and workflow, result or blocker, candidate revision where applicable, check evidence, relevant tracker and change links, next actor and outstanding risks. Factory independently reads the applicable machine-verifiable conditions from authoritative systems.
 
 For the example, check the issue transition, target repository, PR or MR identity, head revision, draft flag, required checks and requested reviewer. Invalidate stale evidence when the candidate changes. For QA verify the agreed handoff. For a release verify the actual deployed revision and required runtime checks. A successful turn, green CI or a merged branch alone cannot prove deployment. Missing evidence keeps the run open or escalates it.
 

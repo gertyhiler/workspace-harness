@@ -12,6 +12,9 @@ import (
 )
 
 type factoryJob struct {
+	DecisionTurn, Draft, Label, Snapshot                                             string
+	NoteID                                                                           int
+	Posting                                                                          bool
 	Key, Route, Issue, Flow, State, Reason, Branch, Path, Thread, Turn, Base, Policy string
 	Evidence, Next, LastError, Action                                                string
 	Auto, Boost, Cleaned                                                             bool
@@ -137,7 +140,7 @@ func (q queue) enqueue(r route, id, flow string, auto bool) (string, error) {
 				if old.Route != r.key() {
 					return "", errors.New("duplicate workspace ID")
 				}
-				if auto && old.State == "completed" {
+				if auto && old.State == "completed" && old.Policy == r.digest() {
 					return key, q.action(key, "reopen")
 				}
 				return key, nil

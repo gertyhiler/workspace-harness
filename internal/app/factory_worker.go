@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"time"
 )
@@ -27,36 +28,25 @@ func (j *factoryJob) retry(pol policy, reason string) {
 func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTurn) {
 	j.account()
 	j.Turn = ""
-	a, e := parseAnswer(turn)
-	if e != nil {
-		j.state("waiting_input", e.Error())
-		q.save(*j)
-		return
-	}
-	j.Evidence = a.Evidence
-	j.Next = a.Next
-	j.MR = a.MR
-	switch a.Outcome {
-	case "blocked":
-		j.state("waiting_input", a.Next)
-	case "done", "ci":
-		if j.Flow == "triage" || r.Tracker == "fixture" {
-			if a.Outcome == "done" {
-				j.state("completed", "report in codex agents")
-			} else {
-				j.state("waiting_input", "unexpected pipeline")
-			}
-		} else if j.MR <= 0 {
-			j.state("waiting_input", "missing MR IID")
+	j.Evidence = report(turn)
+	if j.Evidence == "" {
+		j.state("waiting_input", "inspect incomplete turn in codex agents")
+	} else if r.Tracker == "fixture" || j.Flow == "triage" && r.Tracker != "gitlab" {
+		j.state("completed", "report in codex agents")
+	} else if j.Flow == "triage" {
+		j.DecisionTurn = turn.ID
+		j.Due = 0
+		j.state("waiting_input", "review triage in codex agents")
+	} else {
+		var m []mergeRequest
+		e := r.api(ctx, "/merge_requests?state=opened&source_branch="+url.QueryEscape(j.Branch), &m)
+		if e != nil || len(m) != 1 {
+			j.state("waiting_input", "inspect report and MR in codex agents")
 		} else {
+			j.MR = m[0].IID
 			j.state("waiting_external", "verify handoff")
 			j.Due = 0
-			q.save(*j)
-			q.verify(ctx, r, j)
-			return
 		}
-	default:
-		j.state("waiting_input", "invalid outcome")
 	}
 	q.save(*j)
 }
@@ -116,6 +106,15 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		j.state("cancelled", "issue no longer eligible")
 		q.save(j)
 		return nil
+	}
+	if j.Flow == "triage" && r.Tracker == "gitlab" {
+		if !singleLabel(t, "needs-triage") {
+			return errors.New("expected needs-triage")
+		}
+		if e = r.contextFor(ctx, &t); e != nil {
+			return e
+		}
+		j.Snapshot = t.Updated
 	}
 	if j.Branch == "" && j.Flow != "triage" {
 		j.Branch = branchName(r, j, t)
