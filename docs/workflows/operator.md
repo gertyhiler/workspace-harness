@@ -128,3 +128,7 @@ Run `wh suggestions` or `wh suggestions --json` inside the workspace. Review the
 - A session key is derived from `WH_SESSION_ID`, otherwise `CODEX_THREAD_ID`. Use a unique ID per interactive session. Without one only counts are available. A follow-up is the next recorded project selection in that session within five minutes from the same active project and groups. WH cannot see a repository opened solely with shell tools.
 - Three misses (no match or suggestion) for the same term and context surface in the report. At least two follow-ups must agree with no conflicting target to suggest an alias destination. A follow-up is a hint, not proof of intent.
 - New files use mode 0600 on Unix. WH reads the latest 30 UTC calendar days and expires older daily files on the next logged lookup for that workspace. To forget a workspace's search history, remove only its dated JSONL files. No telemetry is transmitted.
+
+## Checkout inputs and Git worktrees
+
+Follow the [adoption, recovery and removal guide](worktree.md) for version 0.12.

@@ -177,6 +177,15 @@ func (s *Session) removeTree(p model.Project, path, branch string, item Item, ap
 		return fail(5, errors.New("cannot verify ownership"))
 	}
 	blocked := fail(5, errors.New("preserve worktree: dirty, hidden, unmanaged or modified paths"))
+	admin := git(path, "rev-parse", "--absolute-git-dir")
+	if admin == "" {
+		return blocked
+	}
+	for _, marker := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_START", "rebase-merge", "rebase-apply", "sequencer", "index.lock", "locked"} {
+		if exists(filepath.Join(admin, marker)) {
+			return blocked
+		}
+	}
 	status, e := gitResult(path, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
 	if e != nil || status != "" {
 		return blocked
@@ -217,7 +226,7 @@ func (s *Session) removeTree(p model.Project, path, branch string, item Item, ap
 	item["removed"] = false
 	item["revision"] = git(path, "rev-parse", "HEAD")
 	if apply {
-		if s.verifiedTree(p, path) != id || !worktreeGit(s.path(p), "remove", path) {
+		if s.verifiedTree(p, path) != id || git(path, "symbolic-ref", "HEAD") != "refs/heads/"+branch || !worktreeGit(s.path(p), "remove", path) {
 			return fail(5, errors.New("Git refused removal; inspect git worktree list"))
 		}
 		item["removed"] = true

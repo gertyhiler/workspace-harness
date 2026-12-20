@@ -1,9 +1,14 @@
-# CLI · 0.11.0
+# CLI · 0.12.0
 
 See [operator guide](../workflows/operator.md) for setup, profile trust and rollback. Resolve from the current working directory unless `--cwd PATH` is supplied. Human output defaults to compact Markdown. Queries support `--json`. Never require an LLM.
 
 | First gate | Command | Effect |
 |---|---|---|
+| 0.12 | `wh worktree trust [--apply]` | Inspect or grant local workspace input trust. |
+| 0.12 | `wh worktree add PROJECT BRANCH [--dry-run]` | Create a new branch and prepare its checkout. |
+| 0.12 | `wh worktree remove PROJECT BRANCH [--apply]` | Preview or remove a clean task checkout, keeping its branch. |
+| 0.12 | `wh worktree install\|uninstall PROJECT [--apply]` | Preview or change Git post-checkout integration. |
+| 0.12 | `wh sync` and `wh doctor` | Include [checkout input reconciliation](../workflows/worktree.md), with independent rollback IDs. |
 | 0.11 | `wh workspaces` | List registered workspace roots and their status from any directory. |
 | 0.1 | `wh init ROOT` | Create a local binding and new map skeleton. Refuse overwrite. |
 | 0.1 | `wh attach MAP ROOT` | Validate an existing trusted local map and register the root without modifying project repos. |

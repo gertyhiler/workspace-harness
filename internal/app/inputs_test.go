@@ -112,7 +112,11 @@ func TestTreeLifecycle(t *testing.T) {
 func TestGitInputHook(t *testing.T) {
 	r, p, _, _ := inputFixture(t)
 	if os.Getenv("WH_TEST_BINARY") == "" {
-		t.Skip("requires built CLI")
+		bin := filepath.Join(t.TempDir(), "wh")
+		if out, e := exec.Command("go", "build", "-o", bin, "../../cmd/wh").CombinedOutput(); e != nil {
+			t.Fatal(e, string(out))
+		}
+		t.Setenv("WH_TEST_BINARY", bin)
 	}
 	run(t, r, 0, "worktree", "trust", "--apply")
 	custom := filepath.Join(r, "custom hooks")
@@ -137,6 +141,21 @@ func TestGitInputHook(t *testing.T) {
 			}
 		}
 	}
+	g(t, p, "config", "--unset", "core.hooksPath")
+	for _, action := range []string{"install", "uninstall"} {
+		if out, e := exec.Command(cli, "worktree", action, "web", "--apply", "--cwd", r).CombinedOutput(); e != nil {
+			t.Fatal(e, string(out))
+		}
+		if action == "install" {
+			run(t, r, 0, "worktree", "add", "web", "hooked")
+			if !exists(filepath.Join(r, ".worktrees/web/hooked/.env")) {
+				t.Fatal("missing hook input")
+			}
+		}
+	}
+	if exists(filepath.Join(p, ".git/hooks/post-checkout")) {
+		t.Fatal("hook not removed")
+	}
 	if b, _ := os.ReadFile(path); string(b) != original {
 		t.Fatal("restore")
 	}
@@ -154,5 +173,120 @@ func TestUnsafeInputs(t *testing.T) {
 	for _, target := range []string{"README.md", "unignored"} {
 		write(t, file, raw+"\ninputs:\n  - {kind: copy, source: vault/key, target: "+target+"}\n")
 		run(t, r, 5, "sync", "--dry-run")
+	}
+}
+
+func TestInterruptedInput(t *testing.T) {
+	r, p, _, _ := inputFixture(t)
+	run(t, r, 0, "worktree", "trust", "--apply")
+	run(t, r, 0, "sync")
+	s, _ := openSession(r)
+	id := s.verifiedTree(s.M.Find("web"), p)
+	file := filepath.Join(s.inputDir(), "web", id+".json")
+	var j inputJournal
+	if e := read(file, &j); e != nil {
+		t.Fatal(e)
+	}
+	// Simulate death after the link was installed and before the receipt was finalized.
+	j.Pending = ".local/key"
+	j.Staged = j.Owned[j.Pending]
+	delete(j.Owned, j.Pending)
+	if e := save(file, j); e != nil {
+		t.Fatal(e)
+	}
+	run(t, r, 0, "sync", "--rollback", j.ID)
+	if exists(filepath.Join(p, ".local")) {
+		t.Fatal("interrupted rollback")
+	}
+}
+func TestInputDrift(t *testing.T) {
+	r, p, file, raw := inputFixture(t)
+	run(t, r, 0, "worktree", "trust", "--apply")
+	run(t, r, 0, "sync")
+	key := filepath.Join(p, ".local/key")
+	os.Remove(key)
+	run(t, r, 0, "sync")
+	if !exists(key) {
+		t.Fatal("link not repaired")
+	}
+	write(t, filepath.Join(r, "vault/new"), "next")
+	write(t, file, raw+strings.Replace(declarations, "vault/key", "vault/new", 1))
+	run(t, r, 0, "sync")
+	if link, _ := os.Readlink(key); link != filepath.Join(r, "vault/new") {
+		t.Fatal("retarget")
+	}
+	os.Remove(filepath.Join(r, "vault/new"))
+	s, _ := openSession(r)
+	result := s.doctor()
+	b, _ := json.Marshal(result)
+	if !strings.Contains(string(b), "broken-link") || strings.Contains(string(b), "SYNTHETIC-PRIVATE") {
+		t.Fatal(result)
+	}
+	write(t, file, raw)
+	run(t, r, 0, "sync", "--dry-run")
+	if !exists(key) {
+		t.Fatal("preview removed link")
+	}
+	run(t, r, 0, "sync")
+}
+func TestScopedWorktreeFailure(t *testing.T) {
+	r, p, file, raw := inputFixture(t)
+	write(t, file, raw+declarations+"worktrees: custom\n")
+	run(t, r, 0, "worktree", "trust", "--apply")
+	os.Remove(filepath.Join(r, "vault/key"))
+	run(t, r, 5, "worktree", "add", "web", "task")
+	if !exists(filepath.Join(r, "custom/web/task/.git")) {
+		t.Fatal("missing preserved checkout")
+	}
+	write(t, filepath.Join(r, "vault/key"), "recovered")
+	run(t, r, 0, "sync")
+	if !exists(filepath.Join(r, "custom/web/task/.env")) {
+		t.Fatal("recovery")
+	}
+	g(t, p, "remote", "add", "origin", "https://example.invalid/demo")
+	run(t, r, 5, "worktree", "add", "web", "another")
+}
+
+func TestConcurrentCheckouts(t *testing.T) {
+	r, p, _, _ := inputFixture(t)
+	run(t, r, 0, "worktree", "trust", "--apply")
+	s, _ := openSession(r)
+	project := s.M.Find("web")
+	results := make(chan Result, 2)
+	for _, name := range []string{"one", "two"} {
+		go func() {
+			results <- s.worktree(Options{Args: []string{"worktree", "add", "web", name}}, fail(2, os.ErrInvalid))
+		}()
+	}
+	for range 2 {
+		if result := <-results; result.Code != 0 {
+			t.Error(result)
+		}
+	}
+	if git(p, "status", "--porcelain") != "" {
+		t.Fatal("primary dirty")
+	}
+	first := filepath.Join(r, ".worktrees/web/one")
+	id := s.verifiedTree(project, first)
+	unlock, e := inputLock(s.inputDir(), id)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if s.prepareOne(project, first).Code == 0 {
+		t.Error("concurrent writer admitted")
+	}
+	unlock()
+	if result := s.prepareOne(project, first); result.Code != 0 || len(result.Items) != 0 {
+		t.Fatal(result)
+	}
+	// Reuse the same path for a different checkout containing a user file.
+	g(t, p, "worktree", "remove", first)
+	g(t, p, "worktree", "add", "--detach", first, "HEAD")
+	write(t, filepath.Join(first, ".env"), "user")
+	if result := s.prepareOne(project, first); result.Code == 0 {
+		t.Fatal("adopted replacement")
+	}
+	if b, _ := os.ReadFile(filepath.Join(first, ".env")); string(b) != "user" {
+		t.Fatal("replacement lost")
 	}
 }

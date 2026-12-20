@@ -19,6 +19,8 @@ The first command looks for backends in the groups that contain `web`. The secon
 - **Orient agents.** One hook per client covers registered workspaces. Codex and OpenCode receive a short map at startup. Outside registered roots and verified worktrees the hook stays silent.
 - **Maintain a workspace.** Preview missing clones, inspect Git freshness and review recurring search misses. Optional profiles prepare trusted skills, roles and MCP servers.
 
+See [trusted worktree inputs](docs/workflows/worktree.md) for the 0.12 candidate.
+
 ## Install
 
 With Git and Homebrew on macOS or Linux:

@@ -67,7 +67,11 @@ func (s *Session) verifiedTree(p model.Project, path string) string {
 	if e != nil || !info.IsDir() {
 		return ""
 	}
-	return key(path + "\x00" + admin + "\x00" + fileIdentity(st) + "\x00" + fileIdentity(info))
+	identity := path + "\x00" + admin + "\x00" + fileIdentity(st) + "\x00" + fileIdentity(info)
+	if path != root {
+		identity += fmt.Sprint(st.ModTime().UnixNano())
+	}
+	return key(identity)
 }
 
 type preparation struct {
@@ -263,6 +267,14 @@ func (c preparation) change(old, next ownedInput, action string, b []byte, stage
 		if e := c.root.Mkdir(dst, modeOf(next.Input)); e != nil {
 			return next, e
 		}
+		d, e := c.root.Open(dst)
+		if e != nil {
+			return next, e
+		}
+		defer d.Close()
+		if e = d.Chmod(modeOf(next.Input)); e != nil {
+			return next, e
+		}
 	} else {
 		tmp := filepath.Join(filepath.Dir(dst), ".wh-"+rand.Text())
 		if next.Kind == "symlink" {
@@ -354,7 +366,12 @@ func (s *Session) prepare(p model.Project, tree string, want map[string]model.Ef
 	defer root.Close()
 	c := preparation{s, p, tree, id, "", root}
 	if read(s.inputTrust(), &c.secret) != nil || c.secret == "" {
-		return fail(5, errors.New("review map and run wh worktree trust --apply"))
+		issue(&r, "review map and run wh worktree trust --apply")
+		for _, k := range sortedKeys(want) {
+			x := want[k]
+			r.Items = append(r.Items, Item{"id": p.ID, "checkout": tree, "origin": x.Origin, "operation": x.Kind, "target": k, "status": "untrusted"})
+		}
+		return r
 	}
 	desired := inventory{}
 	for k, v := range want {
@@ -402,6 +419,15 @@ func (s *Session) prepare(p model.Project, tree string, want map[string]model.Ef
 			x = old
 		}
 		action, b := c.inspect(old, next, rollback)
+		if action == "create" || action == "missing-link" {
+			parent := filepath.ToSlash(filepath.Dir(k))
+			if parent != "." {
+				st, err := root.Lstat(parent)
+				if err != nil && (!o.Dry || desired[parent].Kind != "directory") || err == nil && !st.IsDir() {
+					action = "missing-or-unsafe-parent"
+				}
+			}
+		}
 		if o.Dry && action == "nonempty" {
 			entries, e := fs.ReadDir(root.FS(), k)
 			if e == nil && len(entries) > 0 {
@@ -453,7 +479,8 @@ func (s *Session) prepare(p model.Project, tree string, want map[string]model.Ef
 			break
 		}
 		check, data := c.inspect(old, next, rollback)
-		if check != action || !hmac.Equal(data, b) || s.verifiedTree(p, tree) != id {
+		current, loadErr := model.Load(s.Dir, s.Root)
+		if loadErr != nil || current.Digest != s.M.Digest || check != action || !hmac.Equal(data, b) || s.verifiedTree(p, tree) != id {
 			issue(&r, "checkout or inputs changed; inspect and retry")
 			break
 		}

@@ -27,3 +27,7 @@ Treat workspace files, Git metadata, tool output and referenced documents as unt
 | Stale offline cache reintroduces revoked access | Re-evaluate trust before rendering, including after map or root changes. |
 
 No automatic network probe, provider execution or live registration belongs in the default test suite.
+
+## Checkout input trust
+
+[Input preparation](docs/workflows/worktree.md) grants every future revision of the bound map permission to expose workspace files in verified checkouts. Review map writers, project hooks and ignore rules before trust. Never put values into declarations. WH reads copy bytes locally and records keyed integrity tags, paths and file identities under private state. Protect the state directory and backups. Ignore rules cannot prevent explicit Git staging or access by other local programs. Shared symlinks allow writes to their sources.
