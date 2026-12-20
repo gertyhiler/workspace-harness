@@ -290,3 +290,82 @@ func TestConcurrentCheckouts(t *testing.T) {
 		t.Fatal("replacement lost")
 	}
 }
+
+func TestRollbackScope(t *testing.T) {
+	r, p, file, raw := inputFixture(t)
+	run(t, r, 0, "worktree", "trust", "--apply")
+	run(t, r, 0, "sync")
+	write(t, file, raw+declarations+"  - {kind: copy, source: vault/key, target: .extra}\n")
+	changed := run(t, r, 0, "sync")
+	link := filepath.Join(p, ".local/key")
+	if e := os.Remove(link); e != nil {
+		t.Fatal(e)
+	}
+	run(t, r, 0, "sync", "--rollback", changed.Items[1]["journal"].(string))
+	if exists(link) || exists(filepath.Join(p, ".extra")) {
+		t.Fatal("unrelated path restored")
+	}
+	write(t, file, raw+declarations)
+	repair := run(t, r, 0, "sync")
+	run(t, r, 0, "sync", "--rollback", repair.Items[1]["journal"].(string))
+	if exists(link) {
+		t.Fatal("missing path not restored to absence")
+	}
+}
+
+func TestInputIsolation(t *testing.T) {
+	r, p, _, _ := inputFixture(t)
+	run(t, r, 0, "worktree", "trust", "--apply")
+	run(t, r, 0, "init", filepath.Join(r, "vault"))
+	run(t, r, 5, "sync")
+	if exists(filepath.Join(p, ".env")) || exists(filepath.Join(p, ".vault")) {
+		t.Fatal("nested binding exposed")
+	}
+}
+
+func TestInputStaging(t *testing.T) {
+	r, p, _, _ := inputFixture(t)
+	s, _ := openSession(r)
+	project := s.M.Find("web")
+	want, _ := s.M.EffectiveInputs(project)
+	root, e := os.OpenRoot(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer root.Close()
+	c := preparation{s, project, p, "", "test", root}
+	staged := false
+	_, e = c.change(ownedInput{}, ownedInput{Effective: want[".env"]}, "create", []byte("synthetic"), func(x ownedInput) error {
+		staged = true
+		if git(p, "status", "--porcelain", "--untracked-files=all") != "" {
+			t.Fatal("credential staging visible")
+		}
+		return os.ErrInvalid
+	})
+	if !staged || e == nil || exists(filepath.Join(p, ".env")) {
+		t.Fatal("interruption")
+	}
+}
+
+func TestHookBackupConflict(t *testing.T) {
+	r, p, _, _ := inputFixture(t)
+	run(t, r, 0, "worktree", "trust", "--apply")
+	path := filepath.Join(p, ".git/hooks/post-checkout")
+	write(t, path, "#!/bin/sh\nexit 0\n")
+	run(t, r, 0, "worktree", "install", "web", "--apply")
+	if e := os.Remove(path + ".wh-original"); e != nil {
+		t.Fatal(e)
+	}
+	run(t, r, 5, "worktree", "uninstall", "web", "--apply")
+	if !exists(path) {
+		t.Fatal("lost wrapper")
+	}
+}
+
+func TestRemoveRealCwd(t *testing.T) {
+	r, _, _, _ := inputFixture(t)
+	run(t, r, 0, "worktree", "trust", "--apply")
+	run(t, r, 0, "worktree", "add", "web", "running")
+	t.Chdir(filepath.Join(r, ".worktrees/web/running"))
+	run(t, r, 5, "worktree", "remove", "web", "running", "--apply")
+}

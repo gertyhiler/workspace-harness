@@ -21,6 +21,9 @@ func (s *Session) hookPlan(p model.Project) (string, []byte, error) {
 		return "", nil, errors.New("relative core.hooksPath: integrate manually or use wh sync")
 	}
 	dir := filepath.Dir(path)
+	if !model.Inside(primaryDir(root), dir) && git(dir, "rev-parse", "--is-inside-work-tree") == "true" {
+		return "", nil, errors.New("checkout-controlled hook directory; integrate manually")
+	}
 	if exists(dir) {
 		real, e := canon(dir)
 		if e != nil || real != dir {
@@ -33,14 +36,32 @@ func (s *Session) hookPlan(p model.Project) (string, []byte, error) {
 	if e != nil {
 		return "", nil, e
 	}
+	chain := ""
+	backup := path + ".wh-original"
+	if exists(backup) {
+		st, err := os.Lstat(backup)
+		if err != nil || !st.Mode().IsRegular() || st.Size() > 1<<20 {
+			return "", nil, errors.New("unsafe hook backup")
+		}
+		oid := git(root, "hash-object", "--no-filters", "--", backup)
+		if oid == "" {
+			return "", nil, errors.New("cannot verify hook backup")
+		}
+		chain = fmt.Sprintf(`original=%s
+if [ -L "$original" ] || [ ! -f "$original" ] || [ "$(git hash-object --no-filters -- "$original")" != %s ]; then
+  echo 'WH hook backup missing or changed. Inspect post-checkout.' >&2
+  exit 1
+fi
+if [ -x "$original" ]; then exec "$original" "$@"; fi`, hookQuote(backup), hookQuote(oid))
+	}
 	script := fmt.Sprintf(`#!/bin/sh
 # Workspace Harness post-checkout
 if [ "$3" = 1 ] && [ -z "$WH_PREPARING" ]; then
   WH_PREPARING=1 %s worktree post-checkout %s --cwd %s >/dev/null || echo 'WH preparation incomplete. Run wh sync --dry-run.' >&2
 fi
-if [ -x %s ]; then exec %s "$@"; fi
+%s
 exit 0
-`, hookQuote(exe), hookQuote(p.ID), hookQuote(s.Root), hookQuote(path+".wh-original"), hookQuote(path+".wh-original"))
+`, hookQuote(exe), hookQuote(p.ID), hookQuote(s.Root), chain)
 	return path, []byte(script), nil
 }
 func hookState(path string, script []byte) string {
@@ -119,7 +140,10 @@ func (s *Session) inputHook(p model.Project, action string, apply bool) Result {
 				return fail(5, e)
 			}
 		}
-		e = installScript(path, script)
+		_, script, e = s.hookPlan(p)
+		if e == nil {
+			e = installScript(path, script)
+		}
 		if e != nil && state == "existing" {
 			os.Remove(backup)
 		}

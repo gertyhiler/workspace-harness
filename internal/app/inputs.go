@@ -24,6 +24,7 @@ type inventory map[string]ownedInput
 type inputJournal struct {
 	Checkout, ID  string
 	Owned, Before inventory
+	Changed       map[string]bool
 	Pending       string
 	Staged        ownedInput
 }
@@ -54,6 +55,13 @@ func (s *Session) verifiedTree(p model.Project, path string) string {
 		return ""
 	}
 	admin := filepath.FromSlash(git(path, "rev-parse", "--absolute-git-dir"))
+	// Only standard Git administration directories can safely host private staging.
+	if primaryDir(root) != filepath.Join(root, ".git") {
+		return ""
+	}
+	if real, e := canon(admin); e != nil || real != admin {
+		return ""
+	}
 	if path != root {
 		if !model.Inside(filepath.Join(primaryDir(root), "worktrees"), admin) || git(path, "rev-parse", "--is-inside-work-tree") != "true" {
 			return ""
@@ -81,6 +89,20 @@ type preparation struct {
 	root                   *os.Root
 }
 
+func (c preparation) protected(path string) bool {
+	for _, dir := range []string{primaryDir(c.s.path(c.p)), git(c.tree, "rev-parse", "--path-format=absolute", "--git-path", "hooks")} {
+		if dir == "" || model.Inside(dir, path) || model.Inside(path, dir) {
+			return true
+		}
+	}
+	for _, binding := range c.s.Registry {
+		if binding.Root != c.s.Root && model.Inside(path, binding.Root) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c preparation) allowedTarget(in model.Input) bool {
 	if !in.Valid() {
 		return false
@@ -92,6 +114,9 @@ func (c preparation) allowedTarget(in model.Input) bool {
 		}
 	}
 	path := filepath.Join(c.tree, in.Target)
+	if c.protected(path) {
+		return false
+	}
 	if b := nearest(c.s.Registry, path); b.Root != "" && b.Root != c.s.Root {
 		return false
 	}
@@ -137,7 +162,7 @@ func (c preparation) source(in model.Input) ([]byte, string) {
 		return nil, ""
 	}
 	src, e := model.Resolve(c.s.Root, in.Source)
-	if e != nil {
+	if e != nil || !c.s.allowed(src) || c.protected(src) {
 		return nil, "unsafe-source"
 	}
 	st, e := os.Lstat(src)
@@ -262,60 +287,60 @@ func (c preparation) change(old, next ownedInput, action string, b []byte, stage
 	if action == "remove" {
 		return next, c.root.Remove(old.Target)
 	}
-	dst := next.Target
-	if next.Kind == "directory" {
-		if e := c.root.Mkdir(dst, modeOf(next.Input)); e != nil {
-			return next, e
-		}
-		d, e := c.root.Open(dst)
-		if e != nil {
-			return next, e
-		}
-		defer d.Close()
-		if e = d.Chmod(modeOf(next.Input)); e != nil {
-			return next, e
-		}
-	} else {
-		tmp := filepath.Join(filepath.Dir(dst), ".wh-"+rand.Text())
-		if next.Kind == "symlink" {
-			if e := c.root.Symlink(filepath.Join(c.s.Root, next.Source), tmp); e != nil {
-				return next, e
-			}
-		} else {
-			if e := writeExclusive(c.root, tmp, b); e != nil {
-				return next, e
-			}
-			next.MAC = c.mac(b)
-		}
-		defer c.root.Remove(tmp)
-		info, e := c.root.Lstat(tmp)
-		if e != nil {
-			return next, e
-		}
-		next.Identity = fileIdentity(info)
-		if e = stage(next); e != nil {
-			return next, e
-		}
-		if action == "create" || action == "missing-link" {
-			if e := c.root.Link(tmp, dst); e != nil {
-				return next, e
-			}
-		} else {
-			st, e := c.root.Lstat(dst)
-			if e != nil || !c.matches(old, st) {
-				return next, errors.New("destination changed")
-			}
-			if e = c.root.Rename(tmp, dst); e != nil {
-				return next, e
-			}
-		}
-	}
-	st, e := c.root.Lstat(dst)
+	// Never stage credential bytes in a working tree. Both descriptors remain
+	// pinned through publication. A cross-device rename fails without fallback.
+	admin := git(c.tree, "rev-parse", "--absolute-git-dir")
+	staging, e := os.OpenRoot(admin)
 	if e != nil {
 		return next, e
 	}
-	next.Identity = fileIdentity(st)
-	return next, nil
+	defer staging.Close()
+	from, e := staging.Open(".")
+	if e != nil {
+		return next, e
+	}
+	defer from.Close()
+	to, e := c.root.Open(filepath.Dir(next.Target))
+	if e != nil {
+		return next, e
+	}
+	defer to.Close()
+	tmp := "wh-input-" + rand.Text()
+	switch next.Kind {
+	case "directory":
+		e = staging.Mkdir(tmp, modeOf(next.Input))
+	case "symlink":
+		e = staging.Symlink(filepath.Join(c.s.Root, next.Source), tmp)
+	case "copy":
+		e = writeExclusive(staging, tmp, b)
+		next.MAC = c.mac(b)
+	}
+	if e != nil {
+		return next, e
+	}
+	defer staging.Remove(tmp)
+	if next.Kind == "directory" {
+		if e = staging.Chmod(tmp, modeOf(next.Input)); e != nil {
+			return next, e
+		}
+	}
+	info, e := staging.Lstat(tmp)
+	if e != nil {
+		return next, e
+	}
+	next.Identity = fileIdentity(info)
+	if e = stage(next); e != nil {
+		return next, e
+	}
+	create := action == "create" || action == "missing-link"
+	if !create {
+		st, e := c.root.Lstat(next.Target)
+		if e != nil || !c.matches(old, st) {
+			return next, errors.New("destination changed")
+		}
+	}
+	e = placeInput(int(from.Fd()), tmp, int(to.Fd()), filepath.Base(next.Target), create)
+	return next, e
 }
 
 func writeExclusive(root *os.Root, name string, data []byte) error {
@@ -403,7 +428,7 @@ func (s *Session) prepare(p model.Project, tree string, want map[string]model.Ef
 	}
 	var paths []string
 	for k := range j.Owned {
-		if _, ok := desired[k]; !ok {
+		if _, ok := desired[k]; !ok && (!rollback || j.Changed[k]) {
 			paths = append(paths, k)
 		}
 	}
@@ -443,6 +468,14 @@ func (s *Session) prepare(p model.Project, tree string, want map[string]model.Ef
 		if action == "remove" {
 			removing[k] = true
 		}
+		if action == "healthy" && !o.Dry && old.Effective != next.Effective {
+			old.Effective = next.Effective
+			j.Owned[k] = old
+			if save(file, j) != nil {
+				issue(&r, "journal update failed")
+				break
+			}
+		}
 		if action == "healthy" && !doctor {
 			continue
 		}
@@ -465,14 +498,18 @@ func (s *Session) prepare(p model.Project, tree string, want map[string]model.Ef
 		if !started {
 			if !rollback {
 				j.Before = inventory{}
-				for path, v := range j.Owned {
-					j.Before[path] = v
-				}
+				j.Changed = map[string]bool{}
 				j.ID = "i" + key(rand.Text())
 			}
 			started = true
 		}
 		item["journal"] = j.ID
+		if !rollback {
+			j.Changed[k] = true
+			if action != "create" && action != "missing-link" && action != "forget" {
+				j.Before[k] = old
+			}
+		}
 		j.Pending = k
 		if save(file, j) != nil {
 			issue(&r, "journal unavailable")
@@ -504,6 +541,7 @@ func (s *Session) prepare(p model.Project, tree string, want map[string]model.Ef
 	if rollback && r.Code == 0 {
 		j.ID = ""
 		j.Before = nil
+		j.Changed = nil
 		if save(file, j) != nil {
 			issue(&r, "journal update failed")
 		}

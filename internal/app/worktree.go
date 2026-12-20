@@ -155,7 +155,8 @@ func (s *Session) prepareOne(p model.Project, path string) Result {
 
 func (s *Session) removeTree(p model.Project, path, branch string, item Item, apply bool) Result {
 	id := s.verifiedTree(p, path)
-	if id == "" || path == s.path(p) || git(path, "symbolic-ref", "HEAD") != "refs/heads/"+branch || model.Inside(path, s.Cwd) {
+	actual, err := canon(".")
+	if err != nil || model.Inside(path, actual) || id == "" || path == s.path(p) || git(path, "symbolic-ref", "HEAD") != "refs/heads/"+branch || model.Inside(path, s.Cwd) {
 		return fail(5, errors.New("expected inactive linked worktree on requested branch"))
 	}
 	if apply {
