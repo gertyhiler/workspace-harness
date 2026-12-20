@@ -1,0 +1,33 @@
+name: Bug report
+description: Report unexpected behavior in WH or a client integration
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic examples only. Keep private maps, logs and secrets out of this issue. Report vulnerabilities privately.
+  - type: input
+    id: environment
+    attributes:
+      label: WH version, OS and client version
+      placeholder: WH 0.10.0, Linux amd64, CLI only
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the starting directory, a small invented map and the command you ran.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Actual result and exit code
+    validations:
+      required: true

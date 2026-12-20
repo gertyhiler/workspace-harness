@@ -1,0 +1,26 @@
+# Changelog
+
+User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
+
+## [0.10.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.10.0) · 2026-12-20
+
+- Resolve roles relative to a group or project and show checkout availability.
+- Include selected project metadata in startup context within 2,048 UTF-8 bytes.
+- Record local search feedback and review repeated misses with `wh suggestions`. Set `WH_QUERY_LOG=0` to disable logging.
+- Existing maps remain compatible. [Upgrade from 0.9.0](docs/workflows/operator.md#upgrade-from-090).
+
+## [0.9.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.9.0) · 2026-12-19
+
+- Shorten Codex and OpenCode startup output and direct agents to explicit lookups.
+
+## [0.8.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.8.0) · 2026-12-19
+
+- Add guided project registration, recoverable removal, explicit purge and Fish completions.
+
+## [0.7.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.7.0) · 2026-12-19
+
+- Support remote project references and optional Project Harness inspection.
+
+## [0.6.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.6.0) · 2026-12-16
+
+- Add opt-in primary checkout maintenance and offline warnings.

@@ -88,7 +88,8 @@ def validate(records):
 
 def sources():
     for name in ("README.md", "README.ru.md", "LICENSE",
-                 "ROADMAP.md", "SECURITY.md", "CONTRIBUTING.md"):
+                 "ROADMAP.md", "SECURITY.md", "CONTRIBUTING.md",
+                 "CHANGELOG.md", "CODE_OF_CONDUCT.md", "SUPPORT.md"):
         yield ROOT / name
     for area in ("docs", "schemas", "examples/studio", "skills"):
         for p in sorted((ROOT / area).rglob("*")):
