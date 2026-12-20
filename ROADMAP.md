@@ -14,6 +14,7 @@ Milestones describe capability gates, not release dates. Each row includes all e
 | 0.7.0 | Remote project references and optional Project Harness inspection | Check checkout transitions, offline resolution, provider failures and partial reports. |
 | 0.8.0 | Add and remove projects | Exercise offline previews, guided registration, dependency checks and checkout recovery. |
 | 0.9.0 | Compact Codex and OpenCode startup | Verify root, project, linked worktree, warning and overflow cases without injecting inventory. |
+| 0.10.0 | Group-aware project navigation and local search feedback | Verify scoped role resolution, bounded startup maps, checkout availability, history retention and opt-out. |
 | 1.0.0 | Stable formats, migration guide, reproducible examples, packaging and support matrix | Resolve pilot findings, obtain operator acceptance, document rollback and compatibility, test signed or checksummed release artifacts on clean machines. |
 
 ## Release track
@@ -30,6 +31,6 @@ See [decisions](docs/adr/README.md) and [verification](docs/TESTING.md).
 
 ## Implementation status
 
-The 0.1–0.9 features are included in the 0.9.0 early-access release. See [verification evidence and remaining gates](docs/TESTING.md#local-05-candidate-evidence). The daily primary checkout job has run on macOS and Linux. Operator acceptance remains open.
+The 0.1–0.10 features are included in the 0.10.0 early-access release. See [verification evidence and remaining gates](docs/TESTING.md#local-05-candidate-evidence). The daily primary checkout job has run on macOS and Linux. Operator acceptance remains open.
 
 **Windows: end-to-end operation unverified.** GitHub Actions has run the Go tests and build on Windows. The downloadable Windows amd64 CLI, agent integration and Task Scheduler lifecycle still need a native operator trial. This remains on the roadmap and does not block early access.

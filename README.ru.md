@@ -2,7 +2,9 @@
 
 WH помогает агенту понять, где он находится, какой проект отвечает за запрос и где проверить ответ. Пользователь задаёт цель. Ветка и история дают подсказки о рабочей копии.
 
-**[v0.9.0 · ранний доступ](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.9.0)** · [Установка и проверка](docs/workflows/operator.md#install-the-cli). [Запуск, изоляция и откат](docs/workflows/operator.md) · [Установка скиллов](docs/agents/README.md). [English](README.md)
+**[v0.10.0 · ранний доступ](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.10.0)** · [Установка и проверка](docs/workflows/operator.md#install-the-cli). [Запуск, изоляция и откат](docs/workflows/operator.md) · [Установка скиллов](docs/agents/README.md). [English](README.md)
+
+WH 0.10.0 учитывает группу проекта при поиске. Команда `wh suggestions` показывает повторяющиеся промахи. Локальную запись запросов можно отключить через `WH_QUERY_LOG=0`. [Хранение истории](docs/workflows/operator.md#review-local-search-feedback).
 
 - Одна интеграция на агентский клиент обслуживает несколько изолированных рабочих пространств.
 - Из корня видны группы и привычные названия. Внутри проекта агент получает пути к связанным репозиториям и актуальным инструкциям.
