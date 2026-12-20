@@ -28,6 +28,7 @@ type Link struct {
 	URL   string `json:"url,omitempty"`
 }
 type Entry struct {
+	Worktrees    string   `json:"worktrees,omitempty"`
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
 	Aliases      []string `json:"aliases,omitempty"`
@@ -36,9 +37,8 @@ type Entry struct {
 }
 type Workspace struct {
 	Entry
-	Version   int    `json:"version"`
-	Default   string `json:"default_group,omitempty"`
-	Worktrees string `json:"worktrees,omitempty"`
+	Version int    `json:"version"`
+	Default string `json:"default_group,omitempty"`
 }
 type Group struct {
 	Entry
@@ -167,7 +167,10 @@ func Load(dir, root string) (*Map, error) {
 	read := func(path string, x any) error {
 		count++
 		st, e := base.Lstat(path)
-		if e != nil || !st.Mode().IsRegular() || count > 4096 || st.Size() > 1<<20 {
+		if e != nil {
+			return fmt.Errorf("map file %s: %w", path, e)
+		}
+		if !st.Mode().IsRegular() || count > 4096 || st.Size() > 1<<20 {
 			return fmt.Errorf("missing, unsafe or oversized map file %s", path)
 		}
 		f, e := base.Open(path)
@@ -193,6 +196,11 @@ func Load(dir, root string) (*Map, error) {
 			return errors.New("invalid or duplicate entry")
 		}
 		ids[v.ID] = true
+		if v.Worktrees != "" {
+			if _, err := Resolve(root, v.Worktrees); err != nil {
+				return err
+			}
+		}
 		for _, s := range v.Instructions {
 			if _, e := Resolve(root, s); e != nil {
 				return e
@@ -220,11 +228,6 @@ func Load(dir, root string) (*Map, error) {
 	}
 	if m.Version != 1 || validate(m.Entry) != nil {
 		return nil, errors.New("invalid workspace or schema version")
-	}
-	if m.Worktrees != "" {
-		if _, e = Resolve(root, m.Worktrees); e != nil {
-			return nil, e
-		}
 	}
 	paths := map[string]bool{}
 	for _, kind := range []string{"groups", "projects"} {
@@ -309,6 +312,9 @@ func Load(dir, root string) (*Map, error) {
 				return nil, errors.New("unknown group")
 			}
 		}
+		if _, err := m.WorktreeRoot(p); err != nil {
+			return nil, err
+		}
 		for _, id := range p.Dependencies {
 			if !ids[id] || m.Find(id).ID == "" {
 				return nil, errors.New("unknown dependency")
@@ -382,4 +388,37 @@ func (m *Map) Match(query, group string, current Project) []Project {
 		}
 	}
 	return scoped
+}
+
+// GroupWorktrees returns the closest configured group root, excluding the workspace default.
+func (m *Map) GroupWorktrees(id string) string {
+	for ; id != ""; id = m.Groups[id].Parent {
+		if dir := m.Groups[id].Worktrees; dir != "" {
+			return dir
+		}
+	}
+	return ""
+}
+
+// WorktreeRoot requires agreement across membership branches. A direct project
+// setting resolves any conflict without depending on the order of groups.
+func (m *Map) WorktreeRoot(p Project) (string, error) {
+	if p.Worktrees != "" {
+		return p.Worktrees, nil
+	}
+	var dir string
+	for _, id := range p.Groups {
+		candidate := m.GroupWorktrees(id)
+		if candidate == "" {
+			continue
+		}
+		if dir != "" && dir != candidate {
+			return "", fmt.Errorf("project %s: conflicting group worktrees, set worktrees on the project", p.ID)
+		}
+		dir = candidate
+	}
+	if dir == "" {
+		dir = m.Worktrees
+	}
+	return dir, nil
 }

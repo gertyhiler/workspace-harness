@@ -24,6 +24,16 @@ Append `workspace-harness` to each base. Honor absolute [XDG overrides](https://
 - **Every portable path is relative to the workspace root**, including references inside nested YAML files. Use slash separators. Reject absolute, drive-qualified, UNC, home, environment substitution, empty, dot and traversal segments. Resolve symlinks and junctions before access. Reject escapes, including through an existing parent of a missing path. External linked worktrees need independent Git identity proof.
 - Knowledge entries have a title and exactly one path or credential-free HTTPS URL. They may attach to any scope. Keep the source in its owning repository, vault or documentation service. No copying or startup fetch. Optional shared notes may live under `.workspace-harness/knowledge/`.
 
+## Worktree roots
+
+Since 0.11.0, `worktrees` is optional on workspace, group and project entries. Each value is a complete path relative to the workspace root. For example use `worktrees: .worktrees` on the workspace, `worktrees: clients/demo/.worktrees` on a group and `worktrees: clients/demo/.worktrees/web` on a project.
+
+1. A project setting wins.
+2. For each membership, take the closest configured group walking up its parents. Ignore branches with no setting. Different inherited paths require an explicit project setting or the map fails validation.
+3. Fall back to the workspace setting. Without a setting the CLI omits the path.
+
+Upgrade every reader before sharing overrides. Older versions reject the new keys. Changing the setting leaves existing worktrees in place.
+
 ## Precedence targets
 
 0.5 resolves group and project membership, references and defaults. Personal alias overlays, automatic rename detection and permission merging remain design targets.

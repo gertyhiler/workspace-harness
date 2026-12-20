@@ -1,7 +1,6 @@
 package app
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -82,9 +81,6 @@ func (s *Session) queryItem(p model.Project, kind, explicit string) Item {
 	}
 	if len(p.Dependencies) > 0 {
 		item["dependencies"] = p.Dependencies
-	}
-	if s.M.Worktrees != "" {
-		item["worktrees"] = filepath.Join(s.Root, s.M.Worktrees)
 	}
 	return item
 }
