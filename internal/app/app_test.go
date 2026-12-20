@@ -108,6 +108,9 @@ func TestWorktree(t *testing.T) {
 	if e != nil || s.Current.ID != "web" || s.Active != wt {
 		t.Fatal(e, s)
 	}
+	if row := run(t, wt, 0, "workspaces", "--json").Items[0]; row["current"] != true {
+		t.Fatal(row)
+	}
 	if git(p, "status", "--porcelain") != "" {
 		t.Fatal("mutated checkout")
 	}

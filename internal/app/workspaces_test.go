@@ -131,3 +131,27 @@ func TestWorktreePathValidation(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestInventoryCurrentWorkspace(t *testing.T) {
+	root := fixture(t)
+	child := filepath.Join(root, "nested")
+	run(t, root, 0, "init", child)
+	check := func(cwd, want string) {
+		t.Helper()
+		r := run(t, cwd, 0, "workspaces", "--json")
+		if r.Workspace != "" || len(r.Items) != 2 {
+			t.Fatal(r)
+		}
+		for _, row := range r.Items {
+			if row["current"] != (row["root"] == want) {
+				t.Fatalf("cwd=%s want=%s row=%v", cwd, want, row)
+			}
+		}
+	}
+	check(root, root)
+	check(filepath.Join(root, "apps", "travel"), root)
+	check(child, child)
+	check(filepath.Dir(root), "")
+	write(t, filepath.Join(child, ".workspace-harness", "workspace.yaml"), "invalid: true")
+	check(child, "")
+}
