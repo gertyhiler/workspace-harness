@@ -55,7 +55,7 @@ Open your agent in the parent directory of your repositories. Paste this after i
 ```text
 Set up Workspace Harness for this directory. Check wh --version and wh context.
 If a workspace already exists, inspect its map and propose only missing entries.
-Otherwise confirm the root with me, then run wh init there.
+Otherwise confirm the root with me, change to it and run `wh init .`.
 Use wh discover and repository READMEs to propose groups, roles, aliases,
 short descriptions and direct dependencies. Flag uncertain relationships.
 Do not read secrets, edit product repositories or install hooks.
@@ -175,7 +175,7 @@ printf '%s\n' '{"cwd":"/work/studio/web"}' | wh hook opencode
 | `wh resolve "QUERY"` | Find projects by name, role or purpose |
 | `wh context [ID]` | Check paths, instructions and Git state |
 | `wh dependencies ID --reverse` | Find direct consumers |
-| `wh add URL --dry-run` | Preview registration |
+| `wh add URL --group ID --dry-run` | Preview registration |
 | `wh remove ID --dry-run` | Preview removal and recovery paths |
 | `wh bootstrap` | Preview cloning missing projects |
 | `wh main` | Inspect enrolled primary checkouts |
