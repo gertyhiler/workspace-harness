@@ -67,7 +67,7 @@ Remove-Item Env:WH_HOME
 
 ## Connect the client
 
-Startup shows the workspace root, active project and checkout when available, and a short command guide. Use `wh context` for instructions, worktree policy pointers and primary warnings. Use `wh resolve QUERY`, `wh projects` and `wh dependencies ID` for discovery. Remove duplicate legacy context emitters after checking parity. Keep unrelated hooks.
+Startup includes a bounded map of responsibilities, the workspace root, the active checkout and the configured worktree root. Start navigation with WH. On a miss use ordinary repository discovery. Use `wh context` for instructions, worktree policy pointers and primary warnings. Use `wh resolve QUERY`, `wh projects` and `wh dependencies ID` for discovery. Remove duplicate legacy context emitters after checking parity. Keep unrelated hooks.
 
 Preview `wh adapter install codex` or `wh adapter install opencode`. Review the reported path, back up the client configuration locally and repeat with `--apply`. Restart and review native hook trust. Check the emitted workspace in a new session from root, a checkout and outside all roots. In Codex review /hooks. OpenCode uses the server context plugin. One installation per client home covers all registered roots. A hook provides navigation only. For removal replace install with remove and follow the same preview and apply steps.
 
@@ -110,3 +110,13 @@ wh completion fish > ~/.config/fish/completions/wh.fish
 ```
 
 The script supplies command and flag suggestions without reading private maps or contacting remotes.
+
+## Review local search feedback
+
+Run `wh suggestions` or `wh suggestions --json` inside the workspace. Review the spelling, active project, groups and follow-ups before editing an alias. Suggestions are advisory and never mutate the map.
+
+- WH records `resolve` and successful explicit project `context` lookups in daily JSONL files under `$XDG_STATE_HOME/workspace-harness/search/<workspace-key>/` (default `~/.local/state/workspace-harness/search/`). Windows and `WH_HOME` follow [state locations](../spec/config.md). The key separates workspace roots and IDs. No home-relative fallback to a repository.
+- Events include UTC time, active project, groups, command, result, match scope and kind when available, candidate count and selected project. Query text is limited to short project terms. Paths, URLs, common credential forms and long inputs are excluded from the query field. Avoid sensitive terms. Set `WH_QUERY_LOG=0` for sessions that must not write search history. Logging is best-effort and may be unavailable in a read-only sandbox. Hooks and bare `wh context` do not log.
+- A session key is derived from `WH_SESSION_ID`, otherwise `CODEX_THREAD_ID`. Use a unique ID per interactive session. Without one only counts are available. A follow-up is the next recorded project selection in that session within five minutes from the same active project and groups. WH cannot see a repository opened solely with shell tools.
+- Three misses (no match or suggestion) for the same term and context surface in the report. At least two follow-ups must agree with no conflicting target to suggest an alias destination. A follow-up is a hint, not proof of intent.
+- New files use mode 0600 on Unix. WH reads the latest 30 UTC calendar days and expires older daily files on the next logged lookup for that workspace. To forget a workspace's search history, remove only its dated JSONL files. No telemetry is transmitted.

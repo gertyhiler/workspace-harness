@@ -71,7 +71,7 @@ func TestProgressiveStartup(t *testing.T) {
 				t.Fatalf("missing %q in %s", part, text)
 			}
 		}
-		for _, hidden := range []string{"Travel website", "сайт студии", "booking", "billing", "aliases=", "description=", "Omitted:"} {
+		for _, hidden := range []string{"Travel website", "сайт студии", "aliases=", "description=", "Omitted:"} {
 			if strings.Contains(text, hidden) {
 				t.Fatal(text)
 			}
@@ -84,7 +84,7 @@ func TestProgressiveStartup(t *testing.T) {
 	}
 	s.Current = s.M.Find("web")
 	s.Active = s.path(s.Current)
-	check(startup(s), "Active: web", "travel")
+	check(startup(s), "Active: web", "travel", "booking", "Prepares invoices", "standard repository discovery", filepath.Join(root, ".worktrees"))
 	s.Active = filepath.Join(root, "outside-branch")
 	check(startup(s), "outside-branch", "Linked worktree")
 	s.Active = strings.Repeat("長", hookLimit)

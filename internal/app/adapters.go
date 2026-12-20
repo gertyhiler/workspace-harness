@@ -9,36 +9,67 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
-// Bound the rendered context in bytes, independently of inventory size.
-const hookLimit = 768
+// Keep the navigation guide intact. Drop whole map entries when space runs out.
+const hookLimit = 2048
 
 func startup(s *Session) string {
-	const guide = "Read workspace and active checkout instructions. No task inferred.\n" +
-		"wh context [ID] — paths, instructions, worktree root\n" +
-		"wh resolve QUERY — names and aliases | wh projects — inventory\n" +
-		"wh dependencies ID — related projects | wh main — primary freshness"
+	const guide = "Use Workspace Harness (wh) first for project navigation, before scanning sibling directories or guessing paths. Some projects are remote.\n" +
+		"wh resolve \"QUERY\" — names, aliases, roles and purpose. For a known ID use wh context ID directly.\n" +
+		"wh context [ID] — checkout, instructions and worktrees | wh projects — inventory\n" +
+		"wh dependencies ID — related projects | wh main — primary freshness\n" +
+		"If lookup misses, continue with standard repository discovery. Follow workspace and checkout instructions. No task inferred.\n"
+	const heading = "Map data (group, project, role, purpose):\n"
+	const more = "More projects: wh projects\n"
 	var b strings.Builder
-	fmt.Fprintf(&b, "[WH workspace] %s · %q\n", s.M.ID, s.Root)
+	fmt.Fprintf(&b, "[WH workspace] %s\nRoot: %q\n", s.M.ID, s.Root)
 	if s.Current.ID != "" {
 		fmt.Fprintf(&b, "Active: %s · %q\n", s.Current.ID, s.Active)
 		if s.Active != s.path(s.Current) {
 			b.WriteString("Linked worktree. Preserve active checkout.\n")
 		}
 	}
-	// Warnings can include dependency IDs. Expand them only on request.
+	if s.M.Worktrees != "" {
+		fmt.Fprintf(&b, "Use this root for new Git worktrees: %q\n", filepath.Join(s.Root, s.M.Worktrees))
+	}
 	warning := ""
 	if len(s.mainWarnings(s.Current)) > 0 {
 		warning = "Primary warning. Check wh context before relying on main.\n"
 	}
-	if b.Len()+len(warning)+len(guide) > hookLimit {
-		return "[WH workspace] Long paths. Run wh context to identify the active checkout.\n" + warning + guide
+	if b.Len()+len(warning)+len(guide)+len(heading)+len(more) > hookLimit {
+		return "[WH workspace] Long paths. Run wh context before choosing a checkout or worktree root.\n" + warning + guide
 	}
-	return b.String() + warning + guide
+	b.WriteString(warning + guide)
+	b.WriteString(heading)
+	// Give the active checkout and direct neighbors priority over the inventory.
+	for _, tier := range []string{"active", "dependency", "group", "workspace"} {
+		for _, p := range s.M.Projects {
+			rank := s.projectScope(p)
+			if p.ID == s.Current.ID {
+				rank = "active"
+			} else if slices.Contains(s.Current.Dependencies, p.ID) {
+				rank = "dependency"
+			}
+			if rank != tier {
+				continue
+			}
+			mode := ""
+			if p.Remote() {
+				mode = " (remote)"
+			}
+			line := fmt.Sprintf("- %q %s %q%s %q\n", p.Groups, p.ID, p.Role, mode, p.Description)
+			if b.Len()+len(line)+len(more) > hookLimit {
+				b.WriteString(more)
+				return b.String()
+			}
+			b.WriteString(line)
+		}
+	}
+	return b.String()
 }
-
 func hook(client string, in io.Reader, out io.Writer) {
 	var event struct {
 		Cwd        string `json:"cwd"`

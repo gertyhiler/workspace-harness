@@ -20,6 +20,8 @@ make build
 
 These commands test Go and build dist/wh and a deterministic specification archive. Python is only used for contributor checks. See [contributing](CONTRIBUTING.md) for native Windows commands.
 
+See [local search history and opt-out](docs/workflows/operator.md#review-local-search-feedback) for lookup logging, retention and `wh suggestions`.
+
 ## Navigate
 
 - [Goals and boundaries](docs/product.md) · [Roadmap and acceptance](ROADMAP.md)
