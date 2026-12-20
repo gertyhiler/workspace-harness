@@ -1,0 +1,23 @@
+name: Feature or improvement
+description: Propose a change to a workflow, command or guide
+title: "[Request] "
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What are you trying to do?
+      description: Describe the current friction with invented project names and paths.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What would a successful result look like?
+      description: Give an example command, output or documentation change.
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Alternatives and compatibility concerns
+      description: Mention any existing maps, integrations or scripts this might affect.
