@@ -179,6 +179,7 @@ Set `worktrees` relative to the workspace root. Project settings take priority o
 | `wh projects` | List mapped projects |
 | `wh resolve "QUERY"` | Find projects by name, role or purpose |
 | `wh context [ID]` | Check paths, instructions and Git state |
+| `wh factory --help` | [Optional local Codex scheduler pilot](docs/workflows/factory.md) |
 | `wh dependencies ID --reverse` | Find direct consumers |
 | `wh add URL --group ID --dry-run` | Preview registration |
 | `wh remove ID --dry-run` | Preview removal and recovery paths |

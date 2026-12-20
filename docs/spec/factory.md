@@ -1,6 +1,6 @@
 # WH Factory pilot specification
 
-**Status — agreed design, pending implementation.** WH 0.12 supplies workspace discovery and worktree operations. The Factory commands and configuration below describe the target. Examples are synthetic and the file format is illustrative.
+**Status — local pilot.** See the [operator guide](../workflows/factory.md) for the implemented subset and limits. This specification also describes intended recovery and acceptance criteria. Examples are synthetic.
 
 ## Operator outcome
 
@@ -46,9 +46,11 @@ workflows:
     sandbox: read-only
   delivery:
     reasoning_effort: high
+  frontend-delivery: {}
 groups:
   travel:
     tracker: gitlab
+    host: git.example.org
     max_agents: 3
     triggers:
       triage:
@@ -59,11 +61,13 @@ groups:
         workflow: delivery
 projects:
   web:
+    repository: travel/web
     max_agents: 2
     triggers:
       delivery:
         workflow: frontend-delivery
   booking:
+    repository: travel/booking
     triggers:
       triage:
         enabled: false
@@ -78,17 +82,18 @@ A **source** identifies where to read issues. A **trigger** selects eligible iss
 
 ### Example of a project queue
 
-Later Jira pilot, with one primary project and no label requirement.
+Jira uses explicit queue entries after operator selection. A backlog status alone never dispatches work.
 
 ```yaml
 projects:
   web:
     tracker: jira
-    query: "project = DEMO AND assignee = currentUser()"
-    triggers:
-      delivery:
-        status: "Ready for development"
-        workflow: delivery
+    prefix: DEMO
+    host: git.example.org
+    repository: travel/web
+workflows:
+  triage: {}
+  delivery: {}
 ```
 
 Other WH projects remain available for permitted investigation. Reading related code does not enroll those projects or authorize changes there. The pilot executes each task against one repository.
@@ -171,11 +176,11 @@ Reuse the recorded checkout across sessions, CI waits, review, QA and rework aft
 
 ## Operator commands
 
-These are planned interfaces. Running WH without Factory remains supported.
+Use full task keys from status for task actions. Running WH without Factory remains supported.
 
 | Command | Purpose |
 |---|---|
-| `wh factory init` | Prepare personal configuration in the selected workspace |
+| `wh factory init` | Trust existing personal configuration and baseline current labels |
 | `wh factory start` | Start local orchestration and reconcile saved work |
 | `wh factory stop` | Stop scheduling and preserve recoverable state |
 | `wh factory status` | Show task, workflow, state, next actor, blockers, evidence, usage and session reference |
@@ -184,9 +189,9 @@ These are planned interfaces. Running WH without Factory remains supported.
 
 ## Pilot and acceptance
 
-1. **GitHub Issues, controlled repositories.** Run five agreed tasks, plus a separate triage case. Verify selection, concurrency, worktree isolation and operator interaction.
+1. **Controlled fixtures before live trials.** Run five agreed tasks, plus a separate triage case. Verify selection, concurrency, worktree isolation and operator interaction.
 2. **GitLab Issues, delivery to a reviewer.** Verify actual MR handoff, draft removal, review feedback and rework. Stop at the authorized boundary.
-3. **Jira, later corporate pilot.** Verify local execution on a managed machine, status and assignee selection, permissions and the transition to QA or an authorized release. First validate read-only access and triage. Jira is outside the initial implementation.
+3. **Jira, manual queue.** Verify local execution on a managed machine, status and assignee selection, permissions and the transition to QA or an authorized release. First validate read-only access and triage. Automatic Jira intake and GitHub are deferred.
 
 Use [synthetic rehearsals](../workflows/pilots.md) before live trials. Keep private transcripts, maps, identities and acceptance evidence outside Git. These checks define the exit criteria.
 
@@ -209,4 +214,4 @@ The longer-term topology is a central scheduler with workers on separate develop
 
 ### Remaining design details
 
-Before implementation settle exact configuration keys, workflow result schema, trigger re-entry identity, fairness and boost mechanics, default budgets, approval wake-up accounting, CLI target selectors and safe shutdown behavior. The pilot does not require a web dashboard, distributed workers, OpenCode execution or multi-repository changes. Keep one task environment as the unit of isolation so later designs can extend it. Product analytics and PH improvement remain separate initiatives.
+After operator trials revisit exact configuration keys, workflow result schema, trigger re-entry identity, fairness and boost mechanics, default budgets, approval wake-up accounting, CLI target selectors and safe shutdown behavior. The pilot does not require a web dashboard, distributed workers, OpenCode execution or multi-repository changes. Keep one task environment as the unit of isolation so later designs can extend it. Product analytics and PH improvement remain separate initiatives.

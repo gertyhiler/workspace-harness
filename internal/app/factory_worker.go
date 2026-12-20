@@ -1,0 +1,269 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+)
+
+func (j *factoryJob) retry(pol policy, reason string) {
+	j.account()
+	if j.LastError == reason {
+		j.Failures++
+	} else {
+		j.LastError = reason
+		j.Failures = 1
+	}
+	if j.Failures >= 3 || pol.Attempts > 0 && j.Attempts >= pol.Attempts {
+		j.state("failed", reason+" (retry limit)")
+		return
+	}
+	j.Due = time.Now().Unix() + int64(10<<min(j.Failures-1, 4))
+	j.state("retrying", reason)
+}
+
+func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTurn) {
+	j.account()
+	j.Turn = ""
+	a, e := parseAnswer(turn)
+	if e != nil {
+		j.state("waiting_input", e.Error())
+		q.save(*j)
+		return
+	}
+	j.Evidence = a.Evidence
+	j.Next = a.Next
+	j.MR = a.MR
+	switch a.Outcome {
+	case "blocked":
+		j.state("waiting_input", a.Next)
+	case "done", "ci":
+		if j.Flow == "triage" || r.Tracker == "fixture" {
+			if a.Outcome == "done" {
+				j.state("completed", "report in codex agents")
+			} else {
+				j.state("waiting_input", "unexpected pipeline")
+			}
+		} else if j.MR <= 0 {
+			j.state("waiting_input", "missing MR IID")
+		} else {
+			j.state("waiting_external", "verify handoff")
+			j.Due = 0
+			q.save(*j)
+			q.verify(ctx, r, j)
+			return
+		}
+	default:
+		j.state("waiting_input", "invalid outcome")
+	}
+	q.save(*j)
+}
+
+func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
+	j.Due = time.Now().Unix() + 60
+	m, e := r.mr(ctx, j.MR)
+	if e != nil {
+		j.Failures++
+		if j.Failures >= 3 {
+			j.state("waiting_input", e.Error()+" during MR verification")
+		} else {
+			j.state("waiting_external", e.Error())
+		}
+		q.save(*j)
+		return
+	}
+	if m.IID != j.MR || m.SHA == "" || m.Source != j.Branch || m.Target != r.Target || m.Project != m.Destination || m.Project == 0 || m.SHA != git(j.Path, "rev-parse", "HEAD") || m.State != "opened" {
+		j.state("waiting_input", "candidate identity or MR state changed")
+	} else if m.Pipeline != nil && slices.Contains([]string{"created", "running", "pending", "preparing", "waiting_for_resource"}, m.Pipeline.Status) {
+		j.state("waiting_external", "CI pending")
+	} else if m.Pipeline != nil && m.Pipeline.Status == "failed" {
+		j.retry(r.Flows[j.Flow], "repair failed pipeline")
+	} else if e = r.checkMR(*j, m); e != nil {
+		j.retry(r.Flows[j.Flow], e.Error())
+	} else if t, err := r.ticket(ctx, j.Issue); err != nil {
+		j.retry(r.Flows[j.Flow], err.Error())
+	} else if r.Tracker == "gitlab" && (!slices.Contains(t.Labels, "ready-for-human") || r.eligible(t) != "" || slices.Contains(t.Labels, "ready-for-agent")) {
+		j.retry(r.Flows[j.Flow], "finish review handoff labels")
+	} else if r.Tracker == "jira" {
+		if t.QAReady && m.Draft && t.Assigned && t.QAComment {
+			j.state("completed", fmt.Sprintf("QA status verified !%d @ %s", m.IID, m.SHA))
+		} else {
+			j.state("waiting_input", "MR verified. Check owner approval before QA: "+j.Next)
+		}
+	} else {
+		j.state("completed", fmt.Sprintf("review requested !%d @ %s", m.IID, m.SHA))
+	}
+	q.save(*j)
+}
+
+func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
+	pol := r.Flows[j.Flow]
+	c, e := connectCodex(ctx)
+	if e != nil {
+		return e
+	}
+	defer c.Close()
+	if j.Thread != "" && j.State == "running" {
+		return q.recoverTurn(ctx, c, r, &j)
+	}
+	t, e := r.ticket(ctx, j.Issue)
+	if e != nil {
+		return e
+	}
+	if t.State != "opened" || j.Auto && (j.Attempts == 0 || j.Thread == "") && r.eligible(t) != j.Flow {
+		j.state("cancelled", "issue no longer eligible")
+		q.save(j)
+		return nil
+	}
+	if j.Branch == "" && j.Flow != "triage" {
+		j.Branch = branchName(r, j, t)
+	}
+	if pol.Attempts > 0 && j.Attempts >= pol.Attempts {
+		j.state("failed", "attempt limit")
+		q.save(j)
+		return nil
+	}
+	j.Attempts++
+	j.Started = time.Now().Unix()
+	reason := j.Reason
+	j.state("running", "preparing checkout")
+	q.save(j)
+	path, e := r.checkout(&j, false, true)
+	if e != nil {
+		return e
+	}
+	j.Path = path
+	j.state("running", "preparing thread")
+	q.save(j)
+	if e = c.prepare(&j, pol); e != nil {
+		return e
+	}
+	j.state("running", "dispatch intent")
+	q.save(j)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	j.Reason = reason
+	if e = c.begin(&j, r, t, pol); e != nil {
+		return e
+	}
+	j.state("running", "Codex active")
+	q.save(j)
+	return q.watch(ctx, c, r, &j)
+}
+
+func (q queue) recoverTurn(ctx context.Context, c *codexClient, r route, j *factoryJob) error {
+	t, e := c.read(j.Thread, true)
+	if e != nil {
+		return e
+	}
+	if j.Turn == "" {
+		return errors.New("uncertain dispatch, inspect thread before resume")
+	}
+	if t.Status.Type == "active" {
+		if len(t.Turns) == 0 || t.Turns[len(t.Turns)-1].ID != j.Turn {
+			return errors.New("different turn active")
+		}
+		_, e = c.call("thread/resume", obj{"threadId": j.Thread})
+		if e != nil {
+			return e
+		}
+		return q.watch(ctx, c, r, j)
+	}
+	for _, turn := range t.Turns {
+		if turn.ID == j.Turn {
+			q.finish(ctx, r, j, turn)
+			return nil
+		}
+	}
+	return errors.New("turn unavailable, inspect manually")
+}
+
+func (q queue) watch(ctx context.Context, c *codexClient, r route, j *factoryJob) error {
+	events := make(chan envelope, 32)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		defer close(events)
+		for {
+			var msg envelope
+			if c.ReadJSON(&msg) != nil {
+				return
+			}
+			if msg.Params.ThreadID != j.Thread {
+				continue
+			}
+			select {
+			case events <- msg:
+			case <-done:
+				return
+			}
+		}
+	}()
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	pol := r.Flows[j.Flow]
+	last := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case msg, ok := <-events:
+			if !ok {
+				return errors.New("lost event stream")
+			}
+			last = time.Now()
+			p := msg.Params
+			switch msg.Method {
+			case "thread/status/changed":
+				if p.Status.Type == "active" {
+					j.state(statusNote(p.Status))
+					q.save(*j)
+				}
+			case "item/completed":
+				if len(p.Item.Questions) > 0 {
+					j.state("running", "question in codex agents (async)")
+					q.save(*j)
+				}
+				if p.Item.Type == "userMessage" {
+					j.state("running", "Codex active")
+					q.save(*j)
+				}
+			case "thread/tokenUsage/updated":
+				j.Tokens = p.TokenUsage.Total.TotalTokens
+				q.save(*j)
+			case "turn/completed":
+				if p.Turn.ID != j.Turn {
+					continue
+				}
+				if len(p.Turn.Items) == 0 {
+					reader, e := connectCodex(ctx)
+					if e != nil {
+						return e
+					}
+					defer reader.Close()
+					t, e := reader.read(j.Thread, true)
+					if e != nil {
+						return e
+					}
+					for _, v := range t.Turns {
+						if v.ID == j.Turn {
+							p.Turn = v
+						}
+					}
+				}
+				q.finish(ctx, r, j, p.Turn)
+				return nil
+			}
+		case <-ticker.C:
+			if time.Since(last) > 90*time.Second {
+				return errors.New("reconcile idle stream")
+			}
+			if pol.Minutes > 0 && j.Seconds+time.Now().Unix()-j.Started >= int64(pol.Minutes)*60 || pol.Tokens > 0 && j.Tokens >= int64(pol.Tokens) {
+				return errors.New("budget exhausted")
+			}
+		}
+	}
+}

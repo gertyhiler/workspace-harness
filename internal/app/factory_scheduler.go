@@ -1,0 +1,321 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"slices"
+	"sort"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type routes map[string]route
+type slots struct {
+	count  map[string]int
+	issues map[string]bool
+	total  int
+}
+
+func newSlots() slots { return slots{map[string]int{}, map[string]bool{}, 0} }
+func (s *slots) take(j factoryJob, r route) {
+	s.total++
+	for level := range r.Limits {
+		s.count[level]++
+	}
+	s.issues[j.Route+"/"+j.Issue] = true
+}
+func (s slots) fits(j factoryJob, r route, cap int) bool {
+	if s.total >= cap || s.issues[j.Route+"/"+j.Issue] {
+		return false
+	}
+	for level, n := range r.Limits {
+		if s.count[level] >= n {
+			return false
+		}
+	}
+	return true
+}
+func rank(j factoryJob) int {
+	switch {
+	case j.Boost:
+		return 0
+	case j.Reason == "repair failed pipeline":
+		return 1
+	case j.Reason == "review return":
+		return 2
+	case j.Reason == "operator resumed":
+		return 3
+	case j.Flow == "triage":
+		return 5
+	default:
+		return 4
+	}
+}
+
+// Compare workspaces by their last dispatch before ordering jobs within one.
+func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64, now int64) int {
+	best := -1
+	for i, j := range js {
+		r, ok := rs[j.Route]
+		if !ok || r.digest() != j.Policy || j.Due > now || j.Action != "" || !slices.Contains([]string{"queued", "retrying"}, j.State) || !s.fits(j, r, cap) {
+			continue
+		}
+		if best == -1 {
+			best = i
+			continue
+		}
+		b := js[best]
+		aTime, bTime := last[r.Root], last[rs[b.Route].Root]
+		if aTime < bTime || aTime == bTime && (rank(j) < rank(b) || rank(j) == rank(b) && j.Created < b.Created) {
+			best = i
+		}
+	}
+	return best
+}
+
+func (q queue) poll(ctx context.Context, rs routes) {
+	for _, r := range rs {
+		if len(r.Triggers) == 0 || ctx.Err() != nil {
+			continue
+		}
+		m, e := r.scan(ctx)
+		if e == nil {
+			e = q.observe(r, m, "poll")
+		}
+		if e != nil {
+			q.set("error:"+r.key(), e.Error())
+			fmt.Fprintln(os.Stderr, r.ID, e)
+			continue
+		}
+		q.set("error:"+r.key(), "")
+	}
+}
+func (q queue) handle(j *factoryJob, r route) {
+	a := j.Action
+	switch a {
+	case "boost":
+		j.Boost = true
+	case "pause", "cancel":
+		if j.Turn != "" {
+			return
+		}
+		if a == "cancel" {
+			j.state("cancelled", "operator cancelled")
+		} else {
+			j.state("paused", "operator paused")
+		}
+	case "resume", "reopen", "fresh":
+		if j.Turn != "" {
+			return
+		}
+		if a == "fresh" {
+			j.Thread = ""
+		}
+		if a == "reopen" && j.Cleaned {
+			j.state("waiting_input", "prior worktree removed, inspect before restart")
+			break
+		}
+		j.Due = 0
+		j.Failures = 0
+		j.LastError = ""
+		j.Attempts = 0
+		j.Seconds = 0
+		if a == "fresh" {
+			j.Tokens = 0
+		}
+		if a == "reopen" {
+			j.state("queued", "review return")
+		} else {
+			j.state("queued", "operator resumed")
+		}
+	}
+	q.save(*j)
+	_, e := q.Exec("UPDATE jobs SET action='' WHERE id=? AND action=?", j.Key, a)
+	must(e)
+}
+
+type resultEvent struct {
+	key string
+	err error
+}
+
+func (q queue) serve(parent context.Context, rs routes, cap, seconds int) error {
+	unlock, err := inputLock(factoryDir(), "scheduler")
+	if err != nil {
+		return errors.New("Factory already running")
+	}
+	defer unlock()
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := context.WithCancel(ctx)
+	defer stop()
+	var wg sync.WaitGroup
+	q.set("stop", "")
+	q.set("pid", strconv.Itoa(os.Getpid()))
+	defer func() { cancel(); wg.Wait(); q.set("pid", ""); q.set("heartbeat", "") }()
+	busy := map[string]bool{}
+	interrupted := map[string]bool{}
+	last := map[string]int64{}
+	for _, r := range rs {
+		last[r.Root], _ = strconv.ParseInt(q.get("last:"+r.Root), 10, 64)
+	}
+	events := make(chan resultEvent, 128)
+	launch := func(id string, fn func() error) {
+		busy[id] = true
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			e := fn()
+			select {
+			case events <- resultEvent{id, e}:
+			case <-ctx.Done():
+			}
+		}()
+	}
+	fmt.Printf("Factory started · %d routes · %d slots · codex agents\n", len(rs), cap)
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	var next time.Time
+	for {
+		if q.get("stop") != "" || ctx.Err() != nil {
+			return nil
+		}
+		now := time.Now()
+		q.set("heartbeat", strconv.FormatInt(now.Unix(), 10))
+		if now.After(next) && !busy["poll"] {
+			launch("poll", func() error { q.poll(ctx, rs); return nil })
+			next = now.Add(time.Duration(seconds) * time.Second)
+		}
+		js := q.list()
+		s := newSlots()
+		for i := range js {
+			j := js[i]
+			r, ok := rs[j.Route]
+			if !ok || r.digest() != j.Policy {
+				if j.slot() {
+					s.total++
+				}
+				continue
+			}
+			if (j.Action == "pause" || j.Action == "cancel") && j.Turn != "" && !interrupted[j.Key] {
+				c, e := connectCodex(ctx)
+				if e == nil {
+					e = c.interrupt(j)
+					c.Close()
+				}
+				if e == nil {
+					interrupted[j.Key] = true
+				}
+			}
+			if busy[j.Key] {
+				s.take(j, r)
+				js[i].State = "busy"
+				continue
+			}
+			delete(interrupted, j.Key)
+			if j.Action != "" && (j.Turn == "" || j.Action == "boost") {
+				q.handle(&j, r)
+				js[i] = j
+				continue
+			}
+			if j.slot() {
+				s.take(j, r)
+				if j.Turn == "" {
+					j.account()
+					j.state("waiting_input", "interrupted preparation or dispatch, inspect before resume")
+					q.save(j)
+					continue
+				}
+				if j.Due <= now.Unix() {
+					j.State = "running"
+					launch(j.Key, func() error { return q.worker(ctx, r, j) })
+				}
+			} else if j.State == "waiting_external" && j.Due <= now.Unix() {
+				launch(j.Key, func() error { q.verify(ctx, r, &j); return nil })
+			}
+		}
+		for {
+			idx := choose(js, rs, s, cap, last, now.Unix())
+			if idx < 0 {
+				break
+			}
+			j := js[idx]
+			r := rs[j.Route]
+			js[idx].State = "busy"
+			s.take(j, r)
+			last[r.Root] = time.Now().UnixNano()
+			q.set("last:"+r.Root, strconv.FormatInt(last[r.Root], 10))
+			launch(j.Key, func() error { return q.worker(ctx, r, j) })
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		case ev := <-events:
+			delete(busy, ev.key)
+			if ev.err == nil {
+				continue
+			}
+			for _, j := range q.list() {
+				if j.Key != ev.key {
+					continue
+				}
+				reason := ev.err.Error()
+				if j.Turn != "" {
+					if reason == "budget exhausted" {
+						_ = q.action(j.Key, "pause")
+					}
+					j.Due = time.Now().Unix() + 4
+					j.state("running", reason)
+				} else if j.State == "running" {
+					j.account()
+					j.state("waiting_input", reason)
+				} else {
+					j.retry(rs[j.Route].Flows[j.Flow], reason)
+				}
+				q.save(j)
+			}
+		}
+	}
+}
+
+func (q queue) active() bool {
+	stamp, _ := strconv.ParseInt(q.get("heartbeat"), 10, 64)
+	return time.Now().Unix()-stamp < 15
+}
+func (q queue) status(rs routes, asJSON bool) {
+	js := q.list()
+	warnings := []string{}
+	for _, r := range rs {
+		if s := q.get("error:" + r.key()); s != "" {
+			warnings = append(warnings, r.ID+" "+s)
+		}
+	}
+	for _, j := range js {
+		if r, ok := rs[j.Route]; !ok || r.digest() != j.Policy {
+			warnings = append(warnings, j.Key+" unavailable or changed policy")
+		}
+	}
+	sort.Strings(warnings)
+	if asJSON {
+		fmt.Println(ticketData(obj{"running": q.active(), "jobs": js, "warnings": warnings}))
+		return
+	}
+	fmt.Printf("Factory %s · running=%v · tasks=%d\n", pilotVersion, q.active(), len(js))
+	for _, w := range warnings {
+		fmt.Println("Warning:", w)
+	}
+	for _, j := range js {
+		fmt.Printf("%s  %s  %q  action=%s  attempts=%d  tokens=%d\n", j.Key, j.State, j.Reason, j.Action, j.Attempts, j.Tokens)
+		if j.Thread != "" {
+			fmt.Printf("  Codex %s  %q\n", j.Thread, j.Path)
+		}
+		if j.Next != "" {
+			fmt.Printf("  next=%q  evidence=%q\n", j.Next, j.Evidence)
+		}
+	}
+}

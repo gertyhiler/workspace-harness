@@ -1,0 +1,258 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const factoryHelp = `wh factory · local pilot
+  init [--cwd ROOT]                 trust reviewed workspace config and baseline labels
+  preview [--cwd ROOT]              read matching labels without scheduling
+  start [--max-agents N] [--poll SECONDS]   foreground scheduler for initialized roots
+  stop                              stop scheduler, leave live Codex turns attached
+  status [--json]                   durable machine queue
+  inspect KEY [--project ID]        read ticket state only
+  enqueue KEY --workflow triage|delivery [--project ID]
+  pause|resume|boost|cancel TASK    request scheduler action using full task key
+  resume TASK --fresh               use replacement thread after manual inspection
+  cleanup --dry-run|--apply          inspect or remove eligible merged checkouts
+  version`
+
+func (q queue) discover() routes {
+	rs := routes{}
+	for _, item := range workspaces(".").Items {
+		if item["status"] != "ok" {
+			continue
+		}
+		root := item["root"].(string)
+		if !exists(filepath.Join(root, ".factory", "config.yaml")) {
+			continue
+		}
+		rr, e := factoryRoutes(root)
+		if e != nil {
+			fmt.Fprintln(os.Stderr, root, e)
+			continue
+		}
+		for _, r := range rr {
+			if q.get("trust:"+r.key()) != r.digest() {
+				fmt.Fprintln(os.Stderr, "Uninitialized or changed policy:", r.ID)
+				continue
+			}
+			rs[r.key()] = r
+		}
+	}
+	return rs
+}
+func factoryCLI(args []string) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
+		fmt.Println(factoryHelp)
+		return nil
+	}
+	cmd := args[0]
+	if cmd == "version" {
+		fmt.Println(pilotVersion)
+		return nil
+	}
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		return errors.New("Factory pilot supports macOS and Linux")
+	}
+	opts := map[string]string{}
+	var pos []string
+	for i := 1; i < len(args); i++ {
+		k := args[i]
+		switch k {
+		case "--workflow", "--project", "--max-agents", "--poll", "--cwd":
+			i++
+			if i >= len(args) {
+				return fmt.Errorf("missing %s", k)
+			}
+			opts[k] = args[i]
+		case "--json", "--dry-run", "--apply", "--fresh":
+			opts[k] = "yes"
+		default:
+			if strings.HasPrefix(k, "-") {
+				return errors.New(factoryHelp)
+			}
+			pos = append(pos, k)
+		}
+	}
+	if opts["--dry-run"] != "" && cmd != "cleanup" {
+		return errors.New("use preview for tracker dry runs")
+	}
+	q, e := openQueue()
+	if e != nil {
+		return e
+	}
+	defer q.Close()
+	ctx := context.Background()
+	switch cmd {
+	case "init", "preview":
+		cwd := opts["--cwd"]
+		if cwd == "" {
+			cwd = "."
+		}
+		s, e := openSession(cwd)
+		if e != nil {
+			return e
+		}
+		rr, e := factoryRoutes(s.Root)
+		if e != nil {
+			return e
+		}
+		if len(rr) == 0 {
+			return errors.New("no configured projects")
+		}
+		if cmd == "init" {
+			unlock, e := inputLock(factoryDir(), "scheduler")
+			if e != nil {
+				return errors.New("stop before init")
+			}
+			defer unlock()
+		}
+		for _, r := range rr {
+			if cmd == "preview" && r.Text["delivery"] != "" && r.Tracker != "fixture" {
+				path, err := r.checkout(&factoryJob{Flow: "delivery", Branch: "feat/wh-factory-preflight"}, false, false)
+				if err != nil {
+					return err
+				}
+				fmt.Println("worktree preview", path)
+			}
+			m, e := r.scan(ctx)
+			if e != nil {
+				return e
+			}
+			if e = q.observe(r, m, cmd); e != nil {
+				return e
+			}
+			if cmd == "init" {
+				q.set("trust:"+r.key(), r.digest())
+			}
+		}
+		return nil
+	case "stop":
+		q.set("stop", "1")
+		fmt.Println("Stop requested. Existing Codex turns remain visible in codex agents.")
+		return nil
+	case "pause", "resume", "cancel", "boost":
+		if len(pos) != 1 {
+			return errors.New(factoryHelp)
+		}
+		if cmd == "resume" && opts["--fresh"] != "" {
+			cmd = "fresh"
+		}
+		return q.action(pos[0], cmd)
+	}
+	rs := q.discover()
+	if cmd == "status" {
+		q.status(rs, opts["--json"] != "")
+		return nil
+	}
+	if len(rs) == 0 {
+		return errors.New("no initialized Factory config")
+	}
+	switch cmd {
+	case "start":
+		cap, secs := 4, 60
+		if s := opts["--max-agents"]; s != "" {
+			cap, _ = strconv.Atoi(s)
+		}
+		if s := opts["--poll"]; s != "" {
+			secs, _ = strconv.Atoi(s)
+		}
+		if cap < 1 || cap > 32 || secs < 5 || secs > 86400 || len(pos) > 0 {
+			return errors.New("expected 1..32 agents, 5..86400 seconds")
+		}
+		c, e := connectCodex(ctx)
+		if e != nil {
+			return e
+		}
+		c.Close()
+		return q.serve(ctx, rs, cap, secs)
+	case "inspect", "enqueue":
+		if len(pos) != 1 || cmd == "enqueue" && opts["--workflow"] == "" {
+			return errors.New(factoryHelp)
+		}
+		id := strings.TrimPrefix(pos[0], "#")
+		var matches []route
+		for _, r := range rs {
+			if o := opts["--project"]; o != "" && o != r.ID {
+				continue
+			}
+			if r.Tracker == "jira" && !strings.HasPrefix(id, r.Prefix+"-") {
+				continue
+			}
+			if r.Tracker == "gitlab" && strings.Contains(id, "-") {
+				continue
+			}
+			matches = append(matches, r)
+		}
+		if len(matches) != 1 {
+			return errors.New("specify exactly one configured --project")
+		}
+		r := matches[0]
+		t, e := r.ticket(ctx, id)
+		if e != nil {
+			return e
+		}
+		if cmd == "inspect" {
+			fmt.Printf("%s %s %s %q\n", r.ID, id, t.State, t.Status)
+			return nil
+		}
+		if t.State != "opened" {
+			return errors.New("issue closed")
+		}
+		k, e := q.enqueue(r, id, opts["--workflow"], false)
+		if e == nil {
+			fmt.Println(k, "· running =", q.active())
+		}
+		return e
+	case "cleanup":
+		if (opts["--dry-run"] == "") == (opts["--apply"] == "") {
+			return errors.New("choose --dry-run or --apply")
+		}
+		unlock, e := inputLock(factoryDir(), "scheduler")
+		if e != nil {
+			return errors.New("stop before cleanup")
+		}
+		defer unlock()
+		for _, j := range q.list() {
+			r, ok := rs[j.Route]
+			if !ok || j.State != "completed" || j.MR < 1 || j.Cleaned || j.Action != "" || r.digest() != j.Policy {
+				continue
+			}
+			m, e := r.mr(ctx, j.MR)
+			if e != nil {
+				return e
+			}
+			at, e := time.Parse(time.RFC3339, m.MergedAt)
+			if e != nil || m.State != "merged" || m.Source != j.Branch || m.Target != r.Target || m.SHA == "" || m.SHA != git(j.Path, "rev-parse", "HEAD") {
+				fmt.Println(j.Key, "preserved: merge not verified")
+				continue
+			}
+			j.Merged = at.Unix()
+			if !cleanable(j, r, time.Now()) {
+				fmt.Println(j.Key, "retention period")
+				continue
+			}
+			apply := opts["--apply"] != ""
+			if _, e = r.checkout(&j, true, apply); e != nil {
+				fmt.Println(j.Key, e)
+				continue
+			}
+			if apply {
+				j.Cleaned = true
+				q.save(j)
+			}
+			fmt.Println(j.Key, j.Path, "removed =", apply)
+		}
+		return nil
+	}
+	return errors.New(factoryHelp)
+}
