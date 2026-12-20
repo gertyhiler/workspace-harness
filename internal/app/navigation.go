@@ -42,29 +42,39 @@ func roleTerm(q string) string {
 	return q
 }
 
-// Recognize a role qualified by a group ID, name or alias in either order.
-func (s *Session) qualifiedRole(q string) (string, []string) {
+type roleReference struct{ role, ref string }
+
+// A qualifier may precede or follow the role.
+func (s *Session) roleReferences(q string) []roleReference {
 	terms := strings.Fields(q)
 	if len(terms) < 2 {
-		return "", nil
+		return nil
 	}
+	var refs []roleReference
 	for _, i := range []int{0, len(terms) - 1} {
 		role := roleTerm(terms[i])
 		if !slices.ContainsFunc(s.M.Projects, func(p model.Project) bool { return p.Role == role }) {
 			continue
 		}
-		name := strings.Join(terms[:i], " ")
+		ref := terms[:i]
 		if i == 0 {
-			name = strings.Join(terms[1:], " ")
+			ref = terms[1:]
 		}
+		refs = append(refs, roleReference{role, strings.Join(ref, " ")})
+	}
+	return refs
+}
+
+func (s *Session) qualifiedRole(refs []roleReference) (string, []string) {
+	for _, r := range refs {
 		var groups []string
 		for id, g := range s.M.Groups {
-			if g.Matches(name) {
+			if g.Matches(r.ref) {
 				groups = append(groups, id)
 			}
 		}
 		if len(groups) > 0 {
-			return role, groups
+			return r.role, groups
 		}
 	}
 	return "", nil
@@ -82,12 +92,14 @@ func (s *Session) navigate(o Options, explicit string) Result {
 		}
 		return s.matched(o, []model.Project{p}, "id", explicit)
 	}
+	refs := s.roleReferences(q)
 	if explicit == "" {
-		if role, groups := s.qualifiedRole(q); len(groups) > 0 {
+		if role, groups := s.qualifiedRole(refs); len(groups) > 0 {
 			if len(groups) > 1 {
 				return result("ambiguous group", 4)
 			}
 			explicit, q = groups[0], role
+			refs = nil
 		} else if cmd == "resolve" {
 			var selected string
 			for id, g := range s.M.Groups {
@@ -101,6 +113,11 @@ func (s *Session) navigate(o Options, explicit string) Result {
 			if selected != "" {
 				return s.context(model.Project{}, selected, false)
 			}
+		}
+	}
+	if cmd == "resolve" {
+		if r, ok := s.relativeRole(o, refs, explicit); ok {
+			return r
 		}
 	}
 	role := roleTerm(q)

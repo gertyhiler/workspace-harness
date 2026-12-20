@@ -27,7 +27,11 @@ See [operator guide](../workflows/operator.md) for setup, profile trust and roll
 
 ## Query envelope
 
-[Navigation scope](context.md) applies before matching a project. A single project result from `resolve` reports `scope=group`, `dependency` or `workspace`. Within a scope prefer names and aliases, roles, full descriptions, then partial words. Russian frontend and backend terms (for example `фронтенд`, `бэк`, `бек`) and `front`, `back` can name roles. A literal ID remains unambiguous. For a group-qualified role use `wh resolve "frontend editorial"` or `wh resolve frontend --group editorial`. With no match, resume ordinary repository discovery. Never infer the absence of a repository from a map miss.
+[Navigation scope](context.md) applies before matching a project. A single project result from `resolve` reports `scope=group`, `dependency` or `workspace`. Within a scope prefer names and aliases, roles, full descriptions, then partial words. Russian frontend and backend terms (for example `фронтенд`, `бэк`, `бек`) and `front`, `back` can name roles. A literal ID remains unambiguous. For a group-qualified role use `wh resolve "frontend editorial"` or `wh resolve frontend --group editorial`. For `resolve`, qualify a role with a project ID in either order (`web backend`, `backend web`) or refer to the active scope (`backend current project`, `бэк текущего проекта`). Search the union of the referenced project’s groups and their descendants, subject to any explicit group filter. Preserve ties. A group qualifier takes precedence over a project reference. A recognized reference with no matching role stops without falling back to unrelated projects.
+
+Human-readable `resolve` output lists candidates with their roles, descriptions, checkout modes and actual directory presence. A single project also shows its location, groups, scope, configured worktree root and any remote origin. Request neighbors separately with `dependencies`. The JSON envelope and exit codes are unchanged.
+
+With no match, resume ordinary repository discovery. Never infer the absence of a repository from a map miss.
 
 Only `resolve` also searches project metadata within the selected workspace and group.
 An exact full description (case folded, ignoring punctuation between words) can resolve a project.

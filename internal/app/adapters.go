@@ -18,7 +18,7 @@ const hookLimit = 2048
 
 func startup(s *Session) string {
 	const guide = "Use Workspace Harness (wh) first for project navigation, before scanning sibling directories or guessing paths. Some projects are remote.\n" +
-		"wh resolve \"QUERY\" — names, aliases, roles and purpose. For a known ID use wh context ID directly.\n" +
+		"wh resolve \"QUERY\" — first lookup for projects, roles, aliases and responsibilities.\n" +
 		"wh context [ID] — checkout, instructions and worktrees | wh projects — inventory\n" +
 		"wh dependencies ID — related projects | wh main — primary freshness\n" +
 		"If lookup misses, continue with standard repository discovery. Follow workspace and checkout instructions. No task inferred.\n"

@@ -132,14 +132,22 @@ func Run(args []string) int {
 	if o.JSON || slices.Contains(args, "--json") {
 		json.NewEncoder(os.Stdout).Encode(r)
 	} else {
-		if r.Workspace != "" {
-			fmt.Println("#", r.Workspace, "·", r.Status)
+		summary := ""
+		if len(o.Args) > 0 && o.Args[0] == "resolve" {
+			summary = resolveText(r)
 		}
-		if len(o.Args) > 0 && o.Args[0] == "ph" && len(r.Items) > 0 && r.Items[0]["workspace"] != nil {
-			printPH(os.Stdout, r.Items)
+		if summary != "" {
+			fmt.Print(summary)
 		} else {
-			for _, i := range r.Items {
-				fmt.Println(line(i))
+			if r.Workspace != "" {
+				fmt.Println("#", r.Workspace, "·", r.Status)
+			}
+			if len(o.Args) > 0 && o.Args[0] == "ph" && len(r.Items) > 0 && r.Items[0]["workspace"] != nil {
+				printPH(os.Stdout, r.Items)
+			} else {
+				for _, i := range r.Items {
+					fmt.Println(line(i))
+				}
 			}
 		}
 		for _, w := range r.Warnings {
