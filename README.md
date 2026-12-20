@@ -173,7 +173,7 @@ Set `worktrees` relative to the workspace root. Project settings take priority o
 
 | Command | Purpose |
 |---|---|
-| `wh workspaces --json` | List registered roots and their status from any directory |
+| `wh workspaces --json` | List registered roots and mark the current workspace |
 | `wh projects` | List mapped projects |
 | `wh resolve "QUERY"` | Find projects by name, role or purpose |
 | `wh context [ID]` | Check paths, instructions and Git state |
