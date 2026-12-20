@@ -46,9 +46,11 @@ Choose one workflow per decision. Manual enqueue authorizes the workflow even wi
 
 Use `wh factory start --manual-only` to process queued work and its approved handoffs without polling other labels. Review the queue first. A regular start also polls for changes. The pilot inherits Codex sandbox and tool approval settings unless explicitly configured. Tool permissions are separate from business approval.
 
-In the private triage workflow explicitly invoke the project's `$triage` skill and delegate publication to Factory. The scheduler supplies issue details and comments. The agent proposes a normal Markdown comment below a heading such as `## ready-for-agent`. A horizontal rule separates the proposed comment from the private discussion. The operator may discuss changes in the same thread. To approve the latest complete proposal, send the single word `подтверждаю` as a separate chat message. Keep Factory running. No resume command is required.
+Put `{issue} $triage` in the private triage workflow. Factory expands the issue to a GitLab link or a Jira key. The agent receives the rendered text directly. Project skills own investigation, approval, publication and tracker updates. Discuss decisions naturally in Codex. Factory only reads the tracker. It does not parse approval words or require a response schema. Delivery workflows can also use `{branch}`, `{base}`, `{target}`, `{reviewer}` and `{reason}`.
 
-The GitLab triage workflow defaults to `require_approval: true`. Explicitly setting it to false authorizes automatic publication of formatted proposals. The scheduler checks that the issue has not changed, publishes the approved body, reads back the note, replaces the triage label and checks the resulting state. An ambiguous comment write requires inspection before manual recovery. Only `ready-for-agent` launches delivery with a separate agent. The other supported outcomes are `needs-info` and `ready-for-human`. Jira intake and implementation remain manual. Its triage report stays in Codex.
+After a GitLab triage turn, Factory looks for a new non-system comment from the configured account and one resulting state label. A matching delivery trigger on ready-for-agent launches a separate agent. Other outcomes end triage without dispatch. The check cannot distinguish another comment made by the same account during this run. Jira intake and implementation remain manual.
+
+To repeat an unpublished idle GitLab triage after changing policy, stop Factory, initialize the updated policy and use `wh factory enqueue 17 --project web --workflow triage --fresh`. The old thread stays available and Factory archives the previous local record.
 
 ## Operational limits
 

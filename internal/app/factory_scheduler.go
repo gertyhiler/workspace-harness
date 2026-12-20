@@ -129,11 +129,8 @@ func (q queue) handle(j *factoryJob, r route) {
 		j.Failures = 0
 		j.LastError = ""
 		j.DecisionTurn = ""
-		j.Draft = ""
-		j.Label = ""
-		j.Snapshot = ""
 		j.NoteID = 0
-		j.Posting = false
+		j.BeforeNote = 0
 		j.Attempts = 0
 		j.Seconds = 0
 		if a == "fresh" {

@@ -43,7 +43,6 @@ max_agents: 4
 workflows:
   triage:
     reasoning_effort: medium
-    require_approval: true
   delivery:
     reasoning_effort: high
   frontend-delivery: {}
@@ -102,7 +101,7 @@ Other WH projects remain available for permitted investigation. Reading related 
 
 | Workflow | Entry | Expected outcome |
 |---|---|---|
-| `triage` | Configured intake label or equivalent rule | Research, relevant evidence, unresolved questions and a recommendation for the owner. An approved ready-for-agent handoff starts a separate delivery thread. |
+| `triage` | Configured intake label or equivalent rule | Research, relevant evidence, unresolved questions and a recommendation for the owner. A verified ready-for-agent handoff starts a separate delivery thread. |
 | `delivery` | Explicitly agreed work selected by label or status and assignee | Implement and validate under project rules, address confirmed findings, observe CI and reach the configured handoff. |
 
 A workflow defines the next actor and which tracker updates are permitted. Private engineering questions go to the operator in Codex. Post to a tracker only where the workflow authorizes it. Removing Draft, merging and releasing each require applicable authority. Honor any narrower task-specific handoff.

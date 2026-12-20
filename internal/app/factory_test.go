@@ -179,34 +179,21 @@ func TestFactoryProtocol(t *testing.T) {
 	}
 }
 
-func TestFactoryApproval(t *testing.T) {
-	proposalTurn := codexTurn{ID: "a", Status: "completed", Items: []turnItem{{Type: "agentMessage", Text: "## ready-for-agent\n\nReviewed proposal\n\n---\nPrivate approval request"}}}
-	var reply codexTurn
-	if err := json.Unmarshal([]byte(`{"id":"b","status":"completed","items":[{"type":"userMessage","content":[{"type":"text","text":"подтверждаю"}]}]}`), &reply); err != nil {
-		t.Fatal(err)
+func TestFactoryAssignment(t *testing.T) {
+	r := testRoute(t)
+	r.Repository = "demo/web"
+	r.Text["triage"] = "{issue} $triage\n"
+	j := factoryJob{Issue: "2", Flow: "triage"}
+	if got := assignment(j, r); got != "https://example.org/demo/web/-/issues/2 $triage" {
+		t.Fatal(got)
 	}
-	turns := []codexTurn{proposalTurn, reply}
-	for _, bad := range [][]codexTurn{turns[:1], turns[1:], {proposalTurn, reply, reply}} {
-		if l, _ := decision(bad, "a", policy{}); l != "" {
-			t.Fatal("accepted without immediate approval")
-		}
-	}
-	if l, b := decision(turns, "a", policy{}); l != "ready-for-agent" || b != "Reviewed proposal" {
-		t.Fatal(l, b)
-	}
-	auto := false
-	if l, _ := decision(turns[:1], "a", policy{RequireApproval: &auto}); l == "" {
-		t.Fatal("explicit automatic mode")
-	}
-	turns[1].Items[0].Content[0].Text = "не подтверждаю"
-	if l, _ := decision(turns, "a", policy{}); l != "" {
-		t.Fatal("negation")
-	}
-	if l, _ := proposal("## ready-for-agent\n/close\n---\nOK?"); l != "" {
-		t.Fatal("quick action")
+	r.Tracker = "jira"
+	j.Issue = "DEMO-2"
+	if got := assignment(j, r); got != "DEMO-2 $triage" {
+		t.Fatal(got)
 	}
 	if singleLabel(ticket{Labels: []string{"needs-triage", "ready-for-agent"}}, "ready-for-agent") {
-		t.Fatal("conflicting roles")
+		t.Fatal("ambiguous state")
 	}
 }
 
@@ -224,13 +211,11 @@ func TestFactoryVerifiedTriage(t *testing.T) {
 	tool := filepath.Join(bin, "glab")
 	write(t, tool, `#!/bin/sh
 set -eu
+test "$#" -eq 4 || exit 1
 case "$4" in
- */issues/2/notes) cat >body; echo "post" >>events;echo '{"id":8}';;
- */issues/2/notes/8) echo '{"id":8,"body":"Review"}';;
- */issues/2)
- if test "$#" -gt 4; then cat >labels;echo put >>events;echo '{}'
- elif test -f labels;then echo '{"iid":2,"state":"opened","labels":["ready-for-agent"]}'
- else echo '{"iid":2,"state":"opened","labels":["needs-triage"],"updated_at":"now"}';fi;;
+ user) echo '{"id":7}';;
+ */issues/2/notes*) echo '[{"id":88,"system":true},{"id":9,"author":{"id":4},"body":"other"},{"id":8,"author":{"id":7},"body":"Review"}]';;
+ */issues/2) echo '{"iid":2,"state":"opened","labels":["ready-for-agent"]}';;
  *) exit 1;;
 esac
 `)
@@ -243,20 +228,15 @@ esac
 		t.Fatal(e)
 	}
 	defer q.Close()
-	j := factoryJob{Key: "test", Route: r.key(), Issue: "2", Flow: "triage", Policy: r.digest(), Label: "ready-for-agent", Draft: "Review", Snapshot: "old", DecisionTurn: "a"}
-	if e = q.publish(context.Background(), r, &j); e == nil || j.Posting {
-		t.Fatal("stale approval")
-	}
-	j.Snapshot = "now"
+	r.Triggers["ready"] = trigger{Label: "ready-for-agent", Workflow: "delivery"}
+	j := factoryJob{Key: "test", Route: r.key(), Issue: "2", State: "waiting_input", Flow: "triage", Policy: r.digest(), BeforeNote: 8, DecisionTurn: "a"}
 	q.follow(context.Background(), r, &j)
-	if j.State != "completed" || len(q.list()) != 2 {
+	if j.State != "waiting_input" || len(q.list()) != 1 {
+		t.Fatal(j)
+	}
+	j.BeforeNote = 7
+	q.follow(context.Background(), r, &j)
+	if j.State != "completed" || j.NoteID != 8 || len(q.list()) != 2 || q.list()[1].Flow != "delivery" {
 		t.Fatal(j, q.list())
-	}
-	if e = q.publish(context.Background(), r, &j); e != nil {
-		t.Fatal(e)
-	}
-	b, _ := os.ReadFile(filepath.Join(r.Repo, "events"))
-	if string(b) != "post\nput\n" {
-		t.Fatal(string(b))
 	}
 }

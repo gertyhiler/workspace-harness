@@ -19,7 +19,7 @@ const factoryHelp = `wh factory · local pilot
   stop                              stop scheduler, leave live Codex turns attached
   status [--json]                   durable machine queue
   inspect KEY [--project ID]        read ticket state only
-  enqueue KEY --workflow triage|delivery [--project ID]
+  enqueue KEY --workflow triage|delivery [--project ID] [--fresh]
   pause|resume|boost|cancel TASK    request scheduler action using full task key
   resume TASK --fresh               use replacement thread after manual inspection
   cleanup --dry-run|--apply          inspect or remove eligible merged checkouts
@@ -211,6 +211,19 @@ func factoryCLI(args []string) error {
 		if t.State != "opened" {
 			return errors.New("issue closed")
 		}
+		if opts["--fresh"] != "" {
+			if opts["--workflow"] != "triage" || r.Tracker != "gitlab" || !singleLabel(t, "needs-triage") {
+				return errors.New("expected an open GitLab triage")
+			}
+			unlock, err := inputLock(factoryDir(), "scheduler")
+			if err != nil {
+				return errors.New("stop before replacing a triage thread")
+			}
+			defer unlock()
+			if err = q.replaceTriage(ctx, r, id); err != nil {
+				return err
+			}
+		}
 		k, e := q.enqueue(r, id, opts["--workflow"], false)
 		if e == nil {
 			fmt.Println(k, "· running =", q.active())
@@ -258,4 +271,43 @@ func factoryCLI(args []string) error {
 		return nil
 	}
 	return errors.New(factoryHelp)
+}
+
+// Preserve the original record and thread when deliberately repeating
+// an unfinished triage under a different workflow.
+func (q queue) replaceTriage(ctx context.Context, r route, id string) error {
+	for _, old := range q.list() {
+		if old.Route != r.key() || old.Issue != id || old.Flow != "triage" {
+			continue
+		}
+		if old.Action != "" || old.State != "waiting_input" || old.Thread == "" || old.Turn != "" || old.NoteID != 0 {
+			return errors.New("expected an idle, unpublished triage")
+		}
+		c, e := connectCodex(ctx)
+		if e != nil {
+			return e
+		}
+		defer c.Close()
+		thread, e := c.read(old.Thread, false)
+		if e != nil || thread.Status.Type == "active" {
+			return errors.New("cannot confirm idle Codex thread")
+		}
+		tx, e := q.Begin()
+		if e != nil {
+			return e
+		}
+		defer tx.Rollback()
+		if _, e = tx.Exec("INSERT INTO meta(id,value) SELECT ?,data FROM jobs WHERE id=?", "history:"+old.Thread, old.Key); e != nil {
+			return e
+		}
+		res, e := tx.Exec("DELETE FROM jobs WHERE id=? AND action=''", old.Key)
+		if e != nil {
+			return e
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return errors.New("task changed")
+		}
+		return tx.Commit()
+	}
+	return errors.New("no existing triage")
 }

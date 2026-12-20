@@ -111,10 +111,10 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		if !singleLabel(t, "needs-triage") {
 			return errors.New("expected needs-triage")
 		}
-		if e = r.contextFor(ctx, &t); e != nil {
+		j.BeforeNote, e = r.latestNote(ctx, j.Issue)
+		if e != nil {
 			return e
 		}
-		j.Snapshot = t.Updated
 	}
 	if j.Branch == "" && j.Flow != "triage" {
 		j.Branch = branchName(r, j, t)
@@ -145,7 +145,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		return ctx.Err()
 	}
 	j.Reason = reason
-	if e = c.begin(&j, r, t, pol); e != nil {
+	if e = c.begin(&j, r, pol); e != nil {
 		return e
 	}
 	j.state("running", "Codex active")

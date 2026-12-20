@@ -18,8 +18,6 @@ import (
 )
 
 type ticket struct {
-	Description, Context                    string
-	Updated                                 string `json:"updated_at"`
 	QAReady, Assigned, QAComment            bool
 	IID                                     int
 	Key, Title, State, Status, Parent, Type string

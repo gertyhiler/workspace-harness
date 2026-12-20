@@ -12,9 +12,8 @@ import (
 )
 
 type factoryJob struct {
-	DecisionTurn, Draft, Label, Snapshot                                             string
-	NoteID                                                                           int
-	Posting                                                                          bool
+	DecisionTurn                                                                     string
+	NoteID, BeforeNote                                                               int
 	Key, Route, Issue, Flow, State, Reason, Branch, Path, Thread, Turn, Base, Policy string
 	Evidence, Next, LastError, Action                                                string
 	Auto, Boost, Cleaned                                                             bool

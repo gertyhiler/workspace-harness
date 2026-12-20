@@ -13,7 +13,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const pilotVersion = "0.12.0-factory.2"
+const pilotVersion = "0.12.0-factory.3"
 
 type trigger struct {
 	Label    string
@@ -21,14 +21,13 @@ type trigger struct {
 	Enabled  *bool
 }
 type policy struct {
-	RequireApproval *bool `yaml:"require_approval"`
-	Model           string
-	Effort          string `yaml:"reasoning_effort"`
-	Sandbox         string
-	Approval        string
-	Minutes         int `yaml:"max_minutes"`
-	Tokens          int `yaml:"max_tokens"`
-	Attempts        int `yaml:"max_attempts"`
+	Model    string
+	Effort   string `yaml:"reasoning_effort"`
+	Sandbox  string
+	Approval string
+	Minutes  int `yaml:"max_minutes"`
+	Tokens   int `yaml:"max_tokens"`
+	Attempts int `yaml:"max_attempts"`
 }
 type scope struct {
 	policy     `yaml:",inline"`
@@ -61,9 +60,6 @@ type route struct {
 func (r route) key() string    { return r.Root + "|" + r.ID }
 func (r route) digest() string { b, _ := json.Marshal(r); return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func (p *policy) apply(q policy) {
-	if q.RequireApproval != nil {
-		p.RequireApproval = q.RequireApproval
-	}
 	if q.Model != "" {
 		p.Model = q.Model
 	}
