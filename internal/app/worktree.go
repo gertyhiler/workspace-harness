@@ -66,11 +66,11 @@ func (s *Session) worktree(o Options, bad Result) Result {
 		return fail(5, errors.New("configure worktrees in workspace.yaml"))
 	}
 	dest, e := model.Resolve(s.Root, worktrees+"/"+p.ID+"/"+branch)
-	if e != nil || !s.allowed(dest) {
+	if e != nil || !s.allowed(dest) || s.crossesBinding(dest) {
 		return fail(5, errors.New("unsafe worktree destination"))
 	}
 	for _, other := range s.M.Projects {
-		if model.Inside(s.path(other), dest) || model.Inside(dest, s.path(other)) {
+		if overlapsInput(s.path(other), dest) {
 			return fail(5, errors.New("worktree overlaps project"))
 		}
 	}
@@ -156,7 +156,7 @@ func (s *Session) prepareOne(p model.Project, path string) Result {
 func (s *Session) removeTree(p model.Project, path, branch string, item Item, apply bool) Result {
 	id := s.verifiedTree(p, path)
 	actual, err := canon(".")
-	if err != nil || model.Inside(path, actual) || id == "" || path == s.path(p) || git(path, "symbolic-ref", "HEAD") != "refs/heads/"+branch || model.Inside(path, s.Cwd) {
+	if err != nil || model.Inside(model.Fold(path), model.Fold(actual)) || id == "" || path == s.path(p) || git(path, "symbolic-ref", "HEAD") != "refs/heads/"+branch || model.Inside(path, s.Cwd) {
 		return fail(5, errors.New("expected inactive linked worktree on requested branch"))
 	}
 	if apply {

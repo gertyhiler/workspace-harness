@@ -369,3 +369,16 @@ func TestRemoveRealCwd(t *testing.T) {
 	t.Chdir(filepath.Join(r, ".worktrees/web/running"))
 	run(t, r, 5, "worktree", "remove", "web", "running", "--apply")
 }
+
+func TestInputBoundaryAliases(t *testing.T) {
+	root := t.TempDir()
+	s := Session{Binding: Binding{Root: root}, Registry: []Binding{{Root: root}, {Root: filepath.Join(root, "vault")}, {Root: filepath.Join(root, "café")}}}
+	for _, name := range []string{"Vault/key", "VAULT", "cafe\u0301/key"} {
+		if !s.crossesBinding(filepath.Join(root, name)) {
+			t.Fatal(name)
+		}
+	}
+	if s.crossesBinding(filepath.Join(root, "vault-two/key")) {
+		t.Fatal("prefix collision")
+	}
+}

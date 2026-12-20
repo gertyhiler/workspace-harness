@@ -39,6 +39,9 @@ func (s *Session) verifiedTree(p model.Project, path string) string {
 	if p.Remote() || e != nil || !s.allowed(root) || primaryDir(root) == "" || git(root, "rev-parse", "--show-toplevel") != filepath.ToSlash(root) || p.Origin != "" && !originMatches(root, p.Origin) {
 		return ""
 	}
+	if s.crossesBinding(path) {
+		return ""
+	}
 	if owner := nearest(s.Registry, path).Root; owner != "" && owner != s.Root {
 		return ""
 	}
@@ -89,18 +92,32 @@ type preparation struct {
 	root                   *os.Root
 }
 
-func (c preparation) protected(path string) bool {
-	for _, dir := range []string{primaryDir(c.s.path(c.p)), git(c.tree, "rev-parse", "--path-format=absolute", "--git-path", "hooks")} {
-		if dir == "" || model.Inside(dir, path) || model.Inside(path, dir) {
-			return true
+// Access boundaries fail closed even on case-sensitive hosts so the same
+// declaration cannot bypass a binding on a case-insensitive volume.
+func overlapsInput(a, b string) bool {
+	a, b = model.Fold(a), model.Fold(b)
+	return model.Inside(a, b) || model.Inside(b, a)
+}
+
+func (s *Session) crossesBinding(path string) bool {
+	for _, binding := range s.Registry {
+		if binding.Root == s.Root || model.Inside(binding.Root, s.Root) && model.Inside(s.Root, path) {
+			continue
 		}
-	}
-	for _, binding := range c.s.Registry {
-		if binding.Root != c.s.Root && model.Inside(path, binding.Root) {
+		if overlapsInput(path, binding.Root) {
 			return true
 		}
 	}
 	return false
+}
+
+func (c preparation) protected(path string) bool {
+	for _, dir := range []string{primaryDir(c.s.path(c.p)), git(c.tree, "rev-parse", "--path-format=absolute", "--git-path", "hooks")} {
+		if dir == "" || overlapsInput(dir, path) {
+			return true
+		}
+	}
+	return c.s.crossesBinding(path)
 }
 
 func (c preparation) allowedTarget(in model.Input) bool {
