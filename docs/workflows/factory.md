@@ -122,7 +122,7 @@ waits for operator input instead of trying to remove the scope limit.
 - SQLite keeps the latest local state, evidence and session references. Token counts exclude unobserved events. Human time, cost reporting and full transition history are deferred.
 - GitLab uses changes in eligible label sets. Conflicting triggers suppress dispatch. A return requires a new observed activation or explicit resume. Review automation requires an explicit activity rule. Avoid overlapping project bindings. Cancel live work explicitly when authority changes.
 - Agents reply in Markdown. Factory looks up a unique open MR by source branch. Delivery checks the local HEAD against the open MR and target. GitLab review requires a successful head pipeline, configured reviewer, no Draft, and ready-for-human replacing ready-for-agent. Jira handoff requires a Draft MR and adapter confirmation of QA status, assignment and comment. The agent verifies staging evidence under project rules. Factory has no independent deployment verifier.
-- Inspect active clients and local work before cleanup. After confirmed merge and retention (24 hours by default), use `cleanup --apply` only for reviewed inactive checkouts. The branch remains. No automatic cleanup, merge or release.
+- Inspect active clients and local work before cleanup. After confirmed merge and retention (24 hours by default), use `cleanup --apply` only for reviewed inactive checkouts. The branch remains. Factory does not automatically clean up, merge or release. The independent [worktree maintenance job](worktree.md#reconcile-linked-worktrees) may retire merged branches sooner. Pin a branch before enabling that job when a longer retention period is required.
 
 ## Activity and commands
 
