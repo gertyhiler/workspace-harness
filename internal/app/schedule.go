@@ -23,6 +23,10 @@ func unitArg(v string) string {
 }
 func renderJob(platform, name, exe, root, token, base string) job {
 	args := []string{exe, "maintenance", token, "--cwd", root}
+	trees := strings.HasPrefix(token, "trees-")
+	if trees {
+		args = []string{exe, "worktree", "tick", token, "--cwd", root}
+	}
 	j := job{Files: map[string]string{}}
 	switch platform {
 	case "darwin":
@@ -50,6 +54,15 @@ func renderJob(platform, name, exe, root, token, base string) job {
 		action := "New-ScheduledTaskAction -Execute " + ps(exe) + " -Argument " + ps(arg)
 		j.Start = [][]string{{"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", prefix + "if(Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue){throw 'exists'}; Register-ScheduledTask -TaskName $name -Action (" + action + ") -Trigger (New-ScheduledTaskTrigger -Daily -At '03:00')"}}
 		j.Stop = [][]string{{"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", prefix + "$a=(Get-ScheduledTask -TaskName $name).Actions; if($a.Count -ne 1 -or $a.Execute -cne " + ps(exe) + " -or $a.Arguments -cne " + ps(arg) + "){throw 'changed'}; Unregister-ScheduledTask -TaskName $name -Confirm:$false"}}
+	}
+	if trees {
+		for path, b := range j.Files {
+			b = strings.Replace(b, "<key>StartInterval</key>", "<key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict><key>StartInterval</key>", 1)
+			b = strings.Replace(b, "Type=oneshot", "Type=oneshot\nTimeoutStartSec=10min\nEnvironment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", 1)
+			b = strings.Replace(b, "<integer>86400</integer>", "<integer>900</integer>", 1)
+			b = strings.Replace(b, "OnCalendar=daily", "OnCalendar=*:0/15", 1)
+			j.Files[path] = b
+		}
 	}
 	return j
 }

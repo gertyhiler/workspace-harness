@@ -72,3 +72,61 @@ Catalog receives the project link and both directories. Search receives the shar
 The wrapper runs on branch checkouts before the previous executable post-checkout hook. It forwards arguments and preserves that hook's exit status, even on preparation errors. The previous hook stays alongside it as `post-checkout.wh-original`. WH leaves core.hooksPath unchanged. Installation supports the default directory and existing absolute custom directories outside working trees. Inspect shared directories carefully. A conflicting wrapper, relative hook path or symlink needs manual integration. In a project-owned hook invoke `wh worktree post-checkout catalog --cwd /absolute/workspace` from the checkout before setup on branch events, or use explicit sync. Session hooks are independent.
 
 Use standard Git metadata directories and a checkout on the same filesystem as its Git directory. WH stages inputs inside Git metadata before an atomic rename. A hard interruption can leave a private `wh-input-*` staging object there. Inspect it before cleanup. Separate Git administration directories are unsupported. File identities and locking currently support macOS and Linux. Windows builds reject preparation and worktree mutation. Symlinks require filesystem support and never fall back to copies. Directory links expose the source tree directly. Changes through a link can modify the shared input. Keep credential directories narrowly scoped. Avoid concurrent external edits during apply and removal. A WH writer lock serializes preparation per checkout, without locking out other programs.
+
+## Reconcile linked worktrees
+
+Run `wh worktree sweep --json` in a workspace to inspect linked checkouts.
+Use `wh worktree pin PROJECT BRANCH --apply` to exclude a branch and
+`unpin` to restore normal handling. The primary checkout, unprefixed branches (including dev), origin/HEAD and conventional release and environment namespaces are protected. Pin any custom long-lived branches before enabling cleanup.
+Run `wh worktree enroll --apply` after reviewing the local projects and their
+origins. Enrollment stays on this computer. Run `wh worktree sweep --apply`
+to reconcile, or install the per-workspace job with
+`wh worktree watch --apply`. Remove it with `wh worktree unwatch --apply`.
+Review again after changing workspace membership or remote identity.
+
+The job checks for Git changes and reconciles daily even without local events.
+A day without progress can raise an attention item. Age never establishes
+integration. Automatic cleanup requires a merged same-project request for
+the exact branch and head, verified main history, an inactive clean checkout
+and the normal WH removal checks. It preserves uncertain history, local pins,
+locked trees, unowned files, runtime-managed checkouts and remote branches.
+An offline or unavailable provider cannot authorize cleanup. The local JSON
+report is suitable for separate agent automation. WH does not infer intent
+from conversations or send tracker messages.
+
+Use a stable installed binary. On macOS the LaunchAgent runs every 15 minutes.
+On Linux the systemd user timer runs at the same interval. The job samples
+changes to refs, status and file timestamps, and repeats provider checks at least
+daily while the machine is running. Run an applied sweep explicitly after a
+session or merge for immediate reconciliation. Inspect the last result with
+`wh worktree report --json`. Desktop notices use osascript or notify-send. On WSL, if notify-send fails, WH tries a Windows toast through PowerShell. Only a count and fixed text are sent.
+A desktop notification is a hint to review the report, not a task assignment.
+
+Use authenticated gh for github.com and glab for GitLab, Git and lsof.
+Refresh origin/main through normal project maintenance. Only exact ancestry
+and a matching live main qualify. Review squash merges, stale refs, orphan
+reflog commits, root symlinks to another checkout, out-of-workspace checkouts
+and managed editor trees separately. WH tries git branch -d after removal.
+If a tool depends on a checkout through a nested link or a closed editor
+session, pin the branch. Remove the schedule before moving the binary.
+After a map change, unwatch, review, enroll and watch again.
+
+### Optional checkpoints
+
+Keep the default `off` on public or untrusted repositories. After enrollment
+use `wh worktree checkpoint PROJECT MODE --apply` only after reviewing every
+task branch, tracked file, hook, remote and CI policy for that project.
+Re-enrolling clears this consent. Only inactive, eligible trees with unchanged
+work for 24 hours are considered, once per observed change.
+
+- `local` stores a tracked-file snapshot under refs/wh/checkpoints/BRANCH.
+- `separate` also pushes it to checkpoint/BRANCH on origin.
+- `task` only pushes existing commits to their task branch. It never advances
+  the working branch with a synthetic commit.
+
+An isolated checkout runs normal commit hooks for WIP snapshots. A failure
+may leave that checkout registered for inspection. No force push, ignored
+input collection or untracked file collection. Staged and working changes
+are represented by the tracked working file state, not separate versions.
+Inspect tracked secrets and commit history before opting in. This is not
+a secret scanner. CI may run on push. Review retained checkpoint refs manually.

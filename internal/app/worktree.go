@@ -16,6 +16,12 @@ import (
 
 func (s *Session) worktree(o Options, bad Result) Result {
 	a := o.Args[1:]
+	if len(a) == 1 && a[0] == "report" {
+		return s.treeReport()
+	}
+	if len(a) > 0 && slices.Contains([]string{"checkpoint", "enroll", "pin", "unpin", "sweep", "watch", "unwatch", "tick"}, a[0]) {
+		return s.sweepWorktrees(o, bad)
+	}
 	if len(a) == 1 && a[0] == "trust" {
 		if o.Apply {
 			unlock, e := lock(key(s.inputDir()))
@@ -227,6 +233,9 @@ func (s *Session) removeTree(p model.Project, path, branch string, item Item, ap
 	item["removed"] = false
 	item["revision"] = git(path, "rev-parse", "HEAD")
 	if apply {
+		if expected, auto := item["expected_head"].(string); auto && (item["revision"] != expected || git(path, "rev-parse", "HEAD") != expected || exists(filepath.Join(admin, "codex-archive.config"))) {
+			return blocked
+		}
 		if s.verifiedTree(p, path) != id || git(path, "symbolic-ref", "HEAD") != "refs/heads/"+branch || !worktreeGit(s.path(p), "remove", path) {
 			return fail(5, errors.New("Git refused removal; inspect git worktree list"))
 		}
