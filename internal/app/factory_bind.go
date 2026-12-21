@@ -72,6 +72,9 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 		if m.IID != j.MR || m.Target != r.Target || m.State != "opened" || m.Project == 0 || m.Project != m.Destination || m.SHA == "" || m.Source == "" || m.Source == r.Target {
 			return reject("MR identity, target or state mismatch")
 		}
+		if r.Rules[run.Rule].Action.RequireOwnerMR && m.Author != r.Owner {
+			return reject("MR author is not the configured owner")
+		}
 		if j.Base != "" && j.Base != m.SHA || j.Branch != "" && j.Branch != m.Source {
 			return reject("MR changed since event")
 		}
@@ -119,7 +122,7 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 		if e != nil || s.verifiedTree(s.M.Find(r.ID), j.Path) == "" {
 			return reject("WH worktree identity mismatch")
 		}
-	} else if run.RequireApproval {
+	} else if run.RequireApproval || r.Rules[run.Rule].Action.RequireOwnerMR {
 		return reject("MR approval requires an MR")
 	}
 	if j.Issue == "" {

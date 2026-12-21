@@ -14,6 +14,8 @@ import (
 
 type factoryJob struct {
 	selection
+	InitialBranch, TreeID                                                            string
+	Request                                                                          *eventRun
 	Event                                                                            *eventRun
 	WorkflowHash                                                                     string
 	ManualPolicy                                                                     policy
@@ -177,4 +179,19 @@ func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection
 		}
 	}
 	return key, nil
+}
+
+func (j factoryJob) trace() string {
+	source := "manual"
+	if j.Auto {
+		source = "trigger"
+	}
+	run := j.Event
+	if run == nil {
+		run = j.Request
+	}
+	if run != nil {
+		source = fmt.Sprintf("%s:%d rule=%s session=%s", run.Source.Kind, run.Source.ID, run.Rule, run.Session)
+	}
+	return fmt.Sprintf("source=%s branch=%q MR=%d thread=%q", source, j.Branch, j.MR, j.Thread)
 }

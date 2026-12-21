@@ -25,7 +25,7 @@ const factoryHelp = `wh factory · local pilot
   resume TASK --fresh               use replacement thread after manual inspection
   cleanup --dry-run|--apply          inspect or remove eligible merged checkouts
   service install|remove|status
-  explain --project ID --mr IID --comment TEXT  read-only event preview
+  explain --project ID (--mr IID | --issue IID) --comment TEXT [--author-id N]  read-only event preview
   version`
 
 func (q queue) discover() routes {
@@ -74,7 +74,7 @@ func factoryCLI(args []string) error {
 	for i := 1; i < len(args); i++ {
 		k := args[i]
 		switch k {
-		case "--model", "--effort", "--sha", "--mr", "--comment", "--workflow", "--project", "--max-agents", "--poll", "--cwd":
+		case "--author-id", "--issue", "--model", "--effort", "--sha", "--mr", "--comment", "--workflow", "--project", "--max-agents", "--poll", "--cwd":
 			i++
 			if i >= len(args) || strings.HasPrefix(args[i], "--") {
 				return fmt.Errorf("missing %s", k)
@@ -91,6 +91,9 @@ func factoryCLI(args []string) error {
 			}
 			pos = append(pos, k)
 		}
+	}
+	if cmd != "explain" && (opts["--issue"] != "" || opts["--author-id"] != "") {
+		return errors.New("--issue and --author-id require explain")
 	}
 	choice, err := parseSelection(cmd, opts)
 	if err != nil {
@@ -185,9 +188,12 @@ func factoryCLI(args []string) error {
 	}
 	switch cmd {
 	case "explain":
-		n, err := strconv.Atoi(opts["--mr"])
+		if (opts["--mr"] == "") == (opts["--issue"] == "") {
+			return errors.New("choose --mr or --issue")
+		}
+		n, err := strconv.Atoi(opts["--mr"] + opts["--issue"])
 		if err != nil || n < 1 {
-			return errors.New("expected MR IID")
+			return errors.New("expected positive IID")
 		}
 		var hits []route
 		for _, r := range rs {
@@ -203,6 +209,27 @@ func factoryCLI(args []string) error {
 			return err
 		}
 		a := activity{Author: r.Owner, Kind: "gitlab.mr.comment.created", MR: n, Body: opts["--comment"]}
+		if opts["--issue"] != "" {
+			a.Kind = "gitlab.issue.comment.created"
+			a.Issue = strconv.Itoa(n)
+			a.MR = 0
+		}
+		if raw := opts["--author-id"]; raw != "" {
+			id, e := strconv.Atoi(raw)
+			if e != nil || id <= 0 {
+				return errors.New("expected author ID")
+			}
+			if id != r.Owner.ID {
+				var author actor
+				if e = provider(ctx, r.Repo, &author, "glab", "api", "--hostname", r.Host, fmt.Sprintf("users/%d", id)); e != nil {
+					return e
+				}
+				if author.ID != id || author.Username == "" {
+					return errors.New("author identity mismatch")
+				}
+				a.Author = author
+			}
+		}
 		run, _, err := r.selectAction(a)
 		if err != nil {
 			return err
@@ -261,7 +288,7 @@ func factoryCLI(args []string) error {
 			fmt.Printf("%s %s %s %q\n", r.ID, id, t.State, t.Status)
 			for _, j := range q.list() {
 				if j.Route == r.key() && j.Issue == id {
-					fmt.Println(j.Key, j.State, j.settings())
+					fmt.Println(j.Key, j.State, j.settings(), j.trace(), j.Reason)
 				}
 			}
 			return nil

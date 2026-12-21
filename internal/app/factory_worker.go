@@ -29,8 +29,12 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 	j.account()
 	j.Turn = ""
 	j.Evidence = report(turn)
-	if j.Evidence == "" {
+	if err := r.reconcileBranch(j); err != nil {
+		j.state("waiting_input", err.Error())
+	} else if j.Evidence == "" {
 		j.state("waiting_input", "inspect incomplete turn in codex agents")
+	} else if j.InitialBranch != "" && j.Branch == j.InitialBranch {
+		j.state("waiting_input", "temporary branch remains; inspect implementation")
 	} else if j.Event != nil || r.Tracker == "fixture" || !j.implementation() && (j.Flow != "triage" || r.Tracker != "gitlab") {
 		j.state("completed", "report in codex agents")
 	} else if j.Flow == "triage" {
@@ -68,6 +72,8 @@ func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
 		j.state("waiting_input", "candidate identity or MR state changed")
 	} else if m.Pipeline != nil && slices.Contains([]string{"created", "running", "pending", "preparing", "waiting_for_resource"}, m.Pipeline.Status) {
 		j.state("waiting_external", "CI pending")
+	} else if r.Tracker == "gitlab" && j.Flow == "implement" && m.Draft {
+		j.state("waiting_input", "Draft MR retained; verify scope before handoff")
 	} else if m.Pipeline != nil && m.Pipeline.Status == "failed" {
 		j.retry(r.Flows[j.Flow], "repair failed pipeline")
 	} else if e = r.checkMR(*j, m); e != nil {
@@ -110,6 +116,14 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	if j.Thread != "" && j.State == "running" {
 		return q.recoverTurn(ctx, c, r, &j)
 	}
+	if j.Request != nil && j.Attempts == 0 {
+		if e = r.identity(ctx); e != nil {
+			return e
+		}
+		if e = r.confirmNote(ctx, j.Request.Source); e != nil {
+			return e
+		}
+	}
 	if j.Event != nil {
 		return q.eventWorker(ctx, c, r, j, pol)
 	}
@@ -144,6 +158,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	}
 	if j.Branch == "" && j.implementation() {
 		j.Branch = branchName(r, j, t)
+		j.InitialBranch = j.Branch
 	}
 	if pol.Attempts > 0 && j.Attempts >= pol.Attempts {
 		j.state("failed", "attempt limit")

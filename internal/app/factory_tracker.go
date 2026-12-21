@@ -24,6 +24,7 @@ type ticket struct {
 	Labels                                  []string
 }
 type mergeRequest struct {
+	Author             actor
 	URL                string `json:"web_url"`
 	Title, Description string
 

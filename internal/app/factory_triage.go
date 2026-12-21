@@ -63,8 +63,8 @@ func (q queue) follow(ctx context.Context, r route, j *factoryJob) {
 		j.Reason = "awaiting new triage comment"
 		return
 	}
-	if label == "ready-for-agent" && r.eligible(t) == "delivery" {
-		if _, e = q.enqueue(r, j.Issue, "delivery", true); e != nil {
+	if flow := r.eligible(t); label == "ready-for-agent" && (flow == "implement" || flow == "delivery") {
+		if _, e = q.enqueue(r, j.Issue, flow, true); e != nil {
 			j.Reason = e.Error()
 			return
 		}

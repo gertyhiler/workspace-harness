@@ -284,6 +284,9 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 		return rejected{e}
 	}
 	if run == nil {
+		if !preview && a.ID > 0 && (a.Author.ID == r.Owner.ID || slices.Contains(r.Trusted, a.Author.ID)) {
+			q.set("skipped:"+r.key(), fmt.Sprintf("event %d %s: no matching rule", a.ID, a.Kind))
+		}
 		return nil
 	}
 	if a.ID <= 0 && !preview {
@@ -301,6 +304,9 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 	}
 	key := fmt.Sprintf("%s/%s/event/%s/%d", r.Workspace, r.ID, a.Kind, a.ID)
 	if !preview {
+		if q.get("consumed:"+key) != "" {
+			return nil
+		}
 		var existing int
 		if e = q.QueryRow("SELECT count(*) FROM jobs WHERE id=?", key).Scan(&existing); e != nil {
 			return e
@@ -313,21 +319,71 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 		}
 	}
 	j := factoryJob{Key: key, Event: run, Flow: flow, Issue: a.Issue, MR: a.MR, Route: r.key(), Policy: r.digest(), Created: time.Now().Unix(), Boost: run.Interrupt}
-	j.selectPolicy(r.Flows[flow])
-	if e = q.bind(ctx, r, &j); e != nil {
+	if flow == "command" {
+		j.selectPolicy(r.policy)
+	} else {
+		j.selectPolicy(r.Flows[flow])
+	}
+	var replace string
+	// Issue workflow commands must take the same path as label intake.
+	// A plain event turn has neither checkout provisioning nor a handoff check.
+	if a.Kind == "gitlab.issue.comment.created" && (j.implementation() || flow == "triage") {
+		if run.RequireApproval || r.Rules[run.Rule].Action.RequireOwnerMR {
+			return reject("workflow command requires an MR")
+		}
+		t, err := r.ticket(ctx, a.Issue)
+		if err != nil {
+			return err
+		}
+		if t.State != "opened" || flow == "triage" && !singleLabel(t, "needs-triage") {
+			return reject("issue unavailable for workflow")
+		}
+		j.Key = r.Workspace + "/" + r.ID + "/" + a.Issue + "/" + flow
+		for _, old := range q.list() {
+			if old.Key == j.Key {
+				if old.Request != nil && old.Request.Source.ID == a.ID {
+					return nil
+				}
+				if flow == "triage" && old.Route == j.Route && old.State == "completed" && old.Action == "" && old.Turn == "" {
+					replace = ticketData(old)
+					break
+				}
+				return reject("workflow already exists; inspect or resume " + old.Key)
+			}
+		}
+		j.Request, j.Event = run, nil
+	} else if e = q.bind(ctx, r, &j); e != nil {
 		return e
 	}
 	if preview {
-		fmt.Printf("matched=%s workflow=%s issue=%s MR=%d SHA=%s checkout=%s resume=%t reaction=%s (preview only)\n", run.Rule, flow, j.Issue, j.MR, j.Base, j.Path, j.Thread != "", run.Reaction)
+		fmt.Printf("matched=%s workflow=%s issue=%s MR=%d SHA=%s checkout=%s resume=%t reaction=%s %s (preview only)\n", run.Rule, flow, j.Issue, j.MR, j.Base, j.Path, j.Thread != "", run.Reaction, j.settings())
 		return nil
 	}
+	// A reviewer can publish a summary and inline notes together. The
+	// running job reads all current discussions. Never collapse owner commands.
+	if r.Rules[run.Rule].Action.RequireOwnerMR && a.Author.ID != r.Owner.ID {
+		for _, old := range q.list() {
+			if old.Route != j.Route || old.MR != j.MR || old.Base != j.Base || old.State != "queued" || old.Policy != j.Policy {
+				continue
+			}
+			if old.Event != nil && old.Event.Source.Author == a.Author && r.Rules[old.Event.Rule].Action.RequireOwnerMR && old.Event.Source.Kind != "gitlab.mr.approved" && a.Kind != "gitlab.mr.approved" {
+				q.set("consumed:"+key, old.Key)
+				q.set("skipped:"+r.key(), fmt.Sprintf("event %d grouped with %s", a.ID, old.Key))
+				return nil
+			}
+		}
+	}
 	j.state("queued", "GitLab "+run.Rule)
-	res, e := q.Exec("INSERT OR IGNORE INTO jobs(id,data) VALUES (?,?)", key, ticketData(j))
+	res, e := q.Exec(`INSERT INTO jobs(id,data) VALUES (?,?)
+ ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE jobs.action='' AND jobs.data=?`, j.Key, ticketData(j), replace)
 	if e != nil {
 		return e
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return nil
+		return reject("task changed while scheduling " + j.Key)
+	}
+	if j.Request != nil {
+		q.set("consumed:"+key, j.Key)
 	}
 	if run.Interrupt {
 		for _, old := range q.list() {

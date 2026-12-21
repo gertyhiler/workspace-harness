@@ -216,7 +216,14 @@ func assignment(j factoryJob, r route) string {
 	if j.Event != nil {
 		return eventPrompt(j, r, ref)
 	}
-	return strings.TrimSpace(strings.NewReplacer("{mr.iid}", fmt.Sprint(j.CandidateMR), "{mr.sha}", j.CandidateSHA, "{issue}", ref, "{branch}", j.Branch, "{base}", j.Base, "{target}", r.Target, "{reviewer}", r.Reviewer, "{reason}", j.Reason).Replace(r.Text[j.Flow]))
+	prompt := strings.TrimSpace(strings.NewReplacer("{mr.iid}", fmt.Sprint(j.CandidateMR), "{mr.sha}", j.CandidateSHA, "{issue}", ref, "{branch}", j.Branch, "{base}", j.Base, "{target}", r.Target, "{reviewer}", r.Reviewer, "{reason}", j.Reason).Replace(r.Text[j.Flow]))
+	if j.Request != nil && j.Request.Prompt != "" {
+		prompt += "\nOwner instruction: " + j.Request.Prompt
+	}
+	if j.implementation() && j.InitialBranch != "" && j.Branch == j.InitialBranch {
+		prompt += fmt.Sprintf("\nFactory created temporary branch %s. After reading the task and project branch rules, before implementation rename this branch in place with git branch -m to the project's task branch name. Keep the same linked worktree. Do not switch branches, overwrite another branch or push the temporary name. Stop on a collision.", j.Branch)
+	}
+	return prompt
 }
 
 // The shared server also sends unrelated events with scalar status fields.

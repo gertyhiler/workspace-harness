@@ -97,9 +97,24 @@ Use `wh factory start --manual-only` to process queued work and its approved han
 
 Put `{issue} $triage` in the private triage workflow. Factory expands the issue to a GitLab link or a Jira key. The agent receives the rendered text directly. Project skills own investigation, approval, publication and tracker updates. Discuss decisions naturally in Codex. Factory reads the tracker and can acknowledge accepted commands with a configured reaction. It does not parse approval words or require a response schema. Delivery workflows can also use `{branch}`, `{base}`, `{target}`, `{reviewer}` and `{reason}`.
 
-After a GitLab triage turn, Factory looks for a new non-system comment from the configured account and one resulting state label. A matching delivery trigger on ready-for-agent launches a separate agent. Other outcomes end triage without dispatch. The check cannot distinguish another comment made by the same account during this run. Jira intake and implementation remain manual.
+After a GitLab triage turn, Factory looks for a new non-system comment from the configured account and one resulting state label. A matching `implement` or legacy `delivery` trigger on `ready-for-agent` launches a separate agent. Label polling and verified triage use the same job key. Other outcomes end triage without dispatch. The check cannot distinguish another comment made by the same account during this run. Jira intake and implementation remain manual.
 
 To repeat an unpublished idle GitLab triage after changing policy, stop Factory, initialize the updated policy and use `wh factory enqueue 17 --project web --workflow triage --fresh`. The old thread stays available and Factory archives the previous local record.
+
+## Implementation checkout
+
+For a new implementation Factory provisions a linked worktree on a temporary
+`issue-17` or `DEMO-7` branch (the parent key for a Jira story). An existing
+branch or path blocks creation. After studying the request the implementer
+renames the branch in place using the project convention. The directory stays
+fixed. The starting prompt supplies this instruction only while the initial
+name is active. Use the current branch for retries and follow-up reviews.
+
+On resume or completion Factory checks the recorded worktree identity, local
+branch reflog and ancestry from the original base. A switch, missing proof,
+unrenamed branch or mismatched MR requires inspection. Do not delete a
+conflicting checkout to retry. A GitLab `implement` job that retains Draft
+waits for operator input instead of trying to remove the scope limit.
 
 ## Operational limits
 
@@ -111,7 +126,7 @@ To repeat an unpublished idle GitLab triage after changing policy, stop Factory,
 
 ## Activity and commands
 
-Pilot 5 uses project activity and optional JQL polling. Run `wh factory init` with the scheduler stopped to baseline current issue matches, project event IDs and JQL results. The next start processes new activity only. Repeating init deliberately skips events up to that point. Inspect `wh factory status --json` for source cursors, last successful checks and warnings.
+Factory uses project activity and optional JQL polling. Run `wh factory init` with the scheduler stopped to baseline current issue matches, project event IDs and JQL results. The next start processes new activity only. Repeating init deliberately skips events up to that point. Inspect `wh factory status --json` for source cursors, last successful checks and warnings.
 
 Rules belong to a workspace, group or project. A child replaces an entire named rule or disables it with `enabled: false`. The owner and trusted reviewer IDs are local to a GitLab host. Use an authenticated glab account matching the pinned owner. Example fragment for an already configured project with an audit workflow:
 
@@ -154,6 +169,27 @@ Preview a prospective command without publishing, reacting or scheduling:
 ```sh
 wh factory explain --project web --mr 15 --comment '@operator [RUN] $audit'
 ```
+
+Preview an issue command or a reviewer comment with a host-local user ID.
+
+```sh
+wh factory explain --project web --issue 17 --comment '@operator [RUN] $implement'
+wh factory explain --project web --mr 15 --author-id 8 --comment 'Review: changes required'
+```
+
+Allow named commands explicitly in the issue rule. Issue commands for
+`triage`, `implement` and legacy `delivery` use the normal workflow queue,
+model and checkout. A new triage command can replace a completed triage on
+a reopened intake. For an existing implementation, use the MR or resume
+the existing job. Approval-gated commands require an MR.
+
+For feedback, set `require_owner_mr: true` on the action to accept only MRs
+authored by the pinned owner. For these rules the queue groups pending
+reviewer feedback for the same reviewer, MR and SHA. Have the agent read
+all current discussions. A later poll after dispatch can start another turn.
+Inspect the source, rule, session, branch and model in status or inspect.
+Status includes the latest unmatched trusted event per route. A skipped event
+is not a failed task.
 
 ## User service
 

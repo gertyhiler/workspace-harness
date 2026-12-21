@@ -99,7 +99,7 @@ Other WH projects remain available for permitted investigation. Reading related 
 
 ## Workflow contract
 
-Manual workflow names come from Markdown filenames. Only the built-in names `triage` and `delivery` have specialized lifecycle rules. See [manual workflow registration](../workflows/factory.md#add-a-manual-workflow) for invocation, trust and completion semantics.
+Manual workflow names come from Markdown filenames. The built-in names `triage`, `implement` and legacy `delivery` have specialized lifecycle rules. See [implementation checkout](../workflows/factory.md#implementation-checkout) for temporary branch ownership and handoff checks. See [manual workflow registration](../workflows/factory.md#add-a-manual-workflow) for invocation, trust and completion semantics.
 
 | Workflow | Entry | Expected outcome |
 |---|---|---|

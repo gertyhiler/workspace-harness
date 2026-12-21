@@ -19,6 +19,7 @@ type eventRule struct {
 type ruleAction struct {
 	Command, Workflow, Prompt, Session, Busy, Reaction string
 	Allowed                                            []string
+	RequireOwnerMR                                     bool `yaml:"require_owner_mr,omitempty" json:",omitempty"`
 	RequireApproval                                    bool `yaml:"require_approval"`
 }
 type actor struct {
@@ -86,6 +87,14 @@ func (r *route) prepareRules() error {
 			return fmt.Errorf("rule %s: %w", name, e)
 		}
 		a := v.Action
+		if a.RequireOwnerMR && !strings.HasPrefix(v.Event, "gitlab.mr.") {
+			return fmt.Errorf("%s requires an MR event", name)
+		}
+		for _, flow := range a.Allowed {
+			if r.Text[flow] == "" {
+				return fmt.Errorf("unknown command workflow %s", flow)
+			}
+		}
 		if a.Reaction != "" && a.Reaction != "eyes" || !slices.Contains([]string{"", "implementer", "new"}, a.Session) || !slices.Contains([]string{"", "queue", "interrupt"}, a.Busy) {
 			return fmt.Errorf("invalid action for %s", name)
 		}

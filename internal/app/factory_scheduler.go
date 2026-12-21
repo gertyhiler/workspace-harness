@@ -149,6 +149,7 @@ func (q queue) handle(j *factoryJob, r route) {
 			j.Tokens = 0
 		}
 		if a == "reopen" {
+			j.Request = nil // A new label activation never inherits an old command.
 			j.state("queued", "review return")
 		} else {
 			j.state("queued", "operator resumed")
@@ -340,19 +341,24 @@ func (q queue) status(rs routes, asJSON bool) {
 		sources := map[string]any{}
 		for _, r := range rs {
 			if len(r.Rules) > 0 {
-				sources[r.Workspace+"/"+r.ID] = obj{"cursor": q.get("events:" + r.key()), "checked": q.get("last-events:" + r.key())}
+				sources[r.Workspace+"/"+r.ID] = obj{"skipped": q.get("skipped:" + r.key()), "cursor": q.get("events:" + r.key()), "checked": q.get("last-events:" + r.key())}
 			}
 		}
 		fmt.Println(ticketData(obj{"running": q.active(), "jobs": js, "warnings": warnings, "sources": sources}))
 		return
 	}
 	fmt.Printf("Factory %s · running=%v · tasks=%d\n", pilotVersion, q.active(), len(js))
+	for _, r := range rs {
+		if s := q.get("skipped:" + r.key()); s != "" {
+			fmt.Println("Last skipped:", r.ID, s)
+		}
+	}
 	for _, w := range warnings {
 		fmt.Println("Warning:", w)
 	}
 	for _, j := range js {
 		fmt.Printf("%s  %s  %q  action=%s  attempts=%d  tokens=%d\n", j.Key, j.State, j.Reason, j.Action, j.Attempts, j.Tokens)
-		fmt.Println(" ", j.settings())
+		fmt.Println(" ", j.settings(), j.trace())
 		if j.Thread != "" {
 			fmt.Printf("  Codex %s  %q\n", j.Thread, j.Path)
 		}
