@@ -72,3 +72,24 @@ Catalog receives the project link and both directories. Search receives the shar
 The wrapper runs on branch checkouts before the previous executable post-checkout hook. It forwards arguments and preserves that hook's exit status, even on preparation errors. The previous hook stays alongside it as `post-checkout.wh-original`. WH leaves core.hooksPath unchanged. Installation supports the default directory and existing absolute custom directories outside working trees. Inspect shared directories carefully. A conflicting wrapper, relative hook path or symlink needs manual integration. In a project-owned hook invoke `wh worktree post-checkout catalog --cwd /absolute/workspace` from the checkout before setup on branch events, or use explicit sync. Session hooks are independent.
 
 Use standard Git metadata directories and a checkout on the same filesystem as its Git directory. WH stages inputs inside Git metadata before an atomic rename. A hard interruption can leave a private `wh-input-*` staging object there. Inspect it before cleanup. Separate Git administration directories are unsupported. File identities and locking currently support macOS and Linux. Windows builds reject preparation and worktree mutation. Symlinks require filesystem support and never fall back to copies. Directory links expose the source tree directly. Changes through a link can modify the shared input. Keep credential directories narrowly scoped. Avoid concurrent external edits during apply and removal. A WH writer lock serializes preparation per checkout, without locking out other programs.
+
+## Reconcile linked worktrees
+
+Run `wh worktree sweep --json` in a workspace to inspect linked checkouts.
+Use `wh worktree pin PROJECT BRANCH --apply` to exclude a branch and
+`unpin` to restore normal handling. The primary checkout is always protected.
+Run `wh worktree enroll --apply` after reviewing the local projects and their
+origins. Enrollment stays on this computer. Run `wh worktree sweep --apply`
+to reconcile, or install the per-workspace job with
+`wh worktree watch --apply`. Remove it with `wh worktree unwatch --apply`.
+Review again after changing workspace membership or remote identity.
+
+The job checks for Git changes and reconciles daily even without local events.
+A day without progress can raise an attention item. Age never establishes
+integration. Automatic cleanup requires a merged same-project request for
+the exact branch and head, verified main history, an inactive clean checkout
+and the normal WH removal checks. It preserves uncertain history, local pins,
+locked trees, unowned files, runtime-managed checkouts and remote branches.
+An offline or unavailable provider cannot authorize cleanup. The local JSON
+report is suitable for separate agent automation. WH does not infer intent
+from conversations or send tracker messages.
