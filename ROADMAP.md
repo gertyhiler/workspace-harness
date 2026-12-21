@@ -17,6 +17,7 @@ Milestones describe capability gates, not release dates. Each row includes all e
 | 0.10.0 | Group-aware project navigation and local search feedback | Verify scoped role resolution, bounded startup maps, checkout availability, history retention and opt-out. |
 | 0.11.0 | Workspace inventory and scoped worktree roots | Verify mixed binding states, inheritance, conflicting memberships and old maps. |
 | 0.12.0 | Trusted checkout inputs and worktree lifecycle | Validate inheritance, ignored destinations, external Git hooks, interrupted operations, rollback and safe removal. |
+| 0.13.0 | Linked checkout maintenance | Prove exact-head checks, preservation, pins, reports, schedule and opt-in checkpoints. |
 | 1.0.0 | Stable formats, migration guide, reproducible examples, packaging and support matrix | Resolve pilot findings, obtain operator acceptance, document rollback and compatibility, test signed or checksummed release artifacts on clean machines. |
 
 ## Release track
