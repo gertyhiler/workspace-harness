@@ -39,15 +39,17 @@ func (s *Session) sweepWorktrees(o Options, bad Result) Result {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		return fail(5, errors.New("worktree maintenance requires macOS or Linux"))
 	}
-	if len(a) == 0 || o.Apply && o.Dry {
+	if len(a) == 0 || o.Apply && o.Dry || a[0] == "tick" && o.Dry {
 		return bad
 	}
 	policy, report, receipt := s.sweepPaths()
-	unlock, e := inputLock(filepath.Dir(report), key(s.Root))
-	if e != nil {
-		return fail(5, e)
+	if o.Apply || a[0] == "tick" {
+		unlock, e := inputLock(filepath.Dir(report), key(s.Root))
+		if e != nil {
+			return fail(5, e)
+		}
+		defer unlock()
 	}
-	defer unlock()
 	var c sweepPolicy
 	if exists(policy) && read(policy, &c) != nil {
 		return fail(5, errors.New("invalid worktree policy"))
@@ -205,6 +207,14 @@ func (s *Session) sweepWorktrees(o Options, bad Result) Result {
 				case exists(filepath.Join(admin, "codex-archive.config")):
 					status = "managed"
 					if idle && o.Apply && enrolled {
+						if !daily && prev.Seen[id].Fingerprint == fingerprint && !prev.Seen[id].Since.Add(24*time.Hour).After(prev.LastFull) {
+							for _, v := range prev.Report {
+								if v["checkout"] == path && v["status"] == "managed-review" {
+									status = "managed-review"
+								}
+							}
+							break
+						}
 						state := lookupReview(root, branch, head)
 						if state != "open" && state != "merged" {
 							status = "managed-review"
@@ -270,7 +280,7 @@ func desktopNotice(n int) bool {
 		return ok
 	}
 	_, ok := probe("notify-send", "Workspace Harness", msg)
-	return ok
+	return ok || wslNotice(n)
 }
 func (s *Session) treeReport() Result {
 	_, f, _ := s.sweepPaths()
@@ -284,6 +294,9 @@ func (s *Session) treeReport() Result {
 func changeTimes(path, status string) string {
 	var b strings.Builder
 	for _, line := range strings.Split(status, "\x00") {
+		if len(line) > 1 && line[1] == ' ' {
+			line = " " + line
+		}
 		if len(line) < 4 || !filepath.IsLocal(line[3:]) {
 			continue
 		}
@@ -292,4 +305,23 @@ func changeTimes(path, status string) string {
 		}
 	}
 	return b.String()
+}
+
+// WSL sessions often have no freedesktop notification daemon. Only a fixed
+// message and a numeric count cross the host boundary.
+func wslNotice(n int) bool {
+	release, err := os.ReadFile("/proc/sys/kernel/osrelease")
+	if err != nil || !strings.Contains(strings.ToLower(string(release)), "microsoft") {
+		return false
+	}
+	_, ok := probe("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe", "-NoProfile", "-NonInteractive", "-Command", fmt.Sprintf(`
+$ErrorActionPreference='Stop'
+[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime] | Out-Null
+$xml=New-Object Windows.Data.Xml.Dom.XmlDocument
+$xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>Workspace Harness</text><text>%d worktrees need attention. See wh worktree report.</text></binding></visual></toast>')
+$id=(Get-StartApps | Where-Object Name -eq 'Windows PowerShell' | Select-Object -First 1).AppID
+if (!$id){exit 1}
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($xml))`, n))
+	return ok
 }

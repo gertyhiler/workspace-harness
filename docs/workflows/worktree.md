@@ -99,7 +99,7 @@ On Linux the systemd user timer runs at the same interval. The job samples
 changes to refs, status and file timestamps, and repeats provider checks at least
 daily while the machine is running. Run an applied sweep explicitly after a
 session or merge for immediate reconciliation. Inspect the last result with
-`wh worktree report --json`. Desktop notices use osascript or notify-send.
+`wh worktree report --json`. Desktop notices use osascript or notify-send. On WSL, if notify-send fails, WH tries a Windows toast through PowerShell. Only a count and fixed text are sent.
 A desktop notification is a hint to review the report, not a task assignment.
 
 Use authenticated gh for github.com and glab for GitLab, Git and lsof.
