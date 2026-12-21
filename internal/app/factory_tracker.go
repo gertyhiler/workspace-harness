@@ -24,8 +24,8 @@ type ticket struct {
 	Labels                                  []string
 }
 type mergeRequest struct {
-	URL   string `json:"web_url"`
-	Title string
+	URL                string `json:"web_url"`
+	Title, Description string
 
 	IID         int
 	State, SHA  string

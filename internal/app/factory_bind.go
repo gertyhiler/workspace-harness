@@ -10,15 +10,28 @@ import (
 	"time"
 )
 
-func (r route) issueFor(m mergeRequest) string {
+// A branch can name a parent story. Never combine keys across sources.
+// If one source is ambiguous, a lower-priority field cannot resolve it.
+func (r route) issueFor(m mergeRequest) (string, error) {
 	if r.Tracker == "jira" {
-		return regexp.MustCompile(`\b` + regexp.QuoteMeta(r.Prefix) + `-[1-9][0-9]*\b`).FindString(m.Source)
+		re := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(r.Prefix) + `-[1-9][0-9]*\b`)
+		for _, source := range []struct{ name, text string }{{"branch", m.Source}, {"title", m.Title}, {"description", m.Description}} {
+			var key string
+			for _, match := range re.FindAllString(source.text, -1) {
+				id := strings.ToUpper(match)
+				if key != "" && key != id {
+					return "", reject(fmt.Sprintf("ambiguous issue binding in MR %s: %s, %s", source.name, key, id))
+				}
+				key = id
+			}
+			if key != "" {
+				return key, nil
+			}
+		}
+	} else if match := regexp.MustCompile(`(?:^|/)issue-([1-9][0-9]*)(?:-|$)`).FindStringSubmatch(m.Source); match != nil {
+		return match[1], nil
 	}
-	match := regexp.MustCompile(`(?:^|/)issue-([1-9][0-9]*)(?:-|$)`).FindStringSubmatch(m.Source)
-	if match != nil {
-		return match[1]
-	}
-	return ""
+	return "", reject("missing issue binding")
 }
 
 func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
@@ -63,7 +76,10 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 			return reject("MR changed since event")
 		}
 		if j.Issue == "" {
-			j.Issue = r.issueFor(m)
+			j.Issue, e = r.issueFor(m)
+			if e != nil {
+				return e
+			}
 		}
 		j.Base = m.SHA
 		j.Branch = m.Source

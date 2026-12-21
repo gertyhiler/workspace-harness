@@ -163,13 +163,26 @@ func (q queue) events(ctx context.Context, r route, mode string) error {
 			if a.Kind == "gitlab.mr.approved" && a.Author.ID == r.Owner.ID {
 				q.set(fmt.Sprintf("approval:%s:%d", r.key(), a.MR), ticketData(a))
 			}
+			// The feed cursor advances by batch. A later transport failure must
+			// not turn a terminal rejection into a second attempt.
+			receipt := fmt.Sprintf("declined:%s:%s:%d", r.key(), a.Kind, a.ID)
+			if q.get(receipt) != "" {
+				continue
+			}
 			if e := q.consume(ctx, r, a, false); e != nil {
 				// Permanent routing errors stay visible without blocking the feed.
 				var blocked rejected
 				if !errors.As(e, &blocked) {
 					return e
 				}
-				q.set("rejected:"+r.key(), fmt.Sprintf("event %d: %s", a.ID, e))
+				reason := fmt.Sprintf("event %d, MR !%d, note %d: %s", a.ID, a.MR, a.Note, e)
+				q.set(receipt, reason)
+				if r.commandReaction(a) && r.confirmNote(ctx, a) == nil {
+					if err := r.react(ctx, a, "x"); err != nil {
+						reason += "; rejection reaction failed"
+					}
+				}
+				q.set("rejected:"+r.key(), reason)
 			}
 		}
 	} else {
@@ -254,10 +267,10 @@ func (r route) confirmNote(ctx context.Context, a activity) error {
 	}
 	return nil
 }
-func (r route) ack(ctx context.Context, a activity) error {
+func (r route) react(ctx context.Context, a activity, emoji string) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "glab", "api", "--hostname", r.Host, "projects/"+url.PathEscape(r.Repository)+r.notePath(a)+"/award_emoji", "--method", "POST", "--raw-field", "name=eyes")
+	cmd := exec.CommandContext(ctx, "glab", "api", "--hostname", r.Host, "projects/"+url.PathEscape(r.Repository)+r.notePath(a)+"/award_emoji", "--method", "POST", "--raw-field", "name="+emoji)
 	cmd.Dir = r.Repo
 	if cmd.Run() != nil {
 		return errors.New("reaction failed")
@@ -325,8 +338,8 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 		}
 	}
 	if run.Reaction == "eyes" && a.Note > 0 {
-		if e = r.ack(ctx, a); e != nil {
-			return rejected{e}
+		if e = r.react(ctx, a, "eyes"); e != nil {
+			q.set("rejected:"+r.key(), fmt.Sprintf("event %d queued, but %s", a.ID, e))
 		}
 	}
 	return nil

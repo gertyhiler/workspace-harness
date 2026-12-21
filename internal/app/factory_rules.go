@@ -178,3 +178,21 @@ func (r route) selectAction(a activity) (*eventRun, string, error) {
 	}
 	return run, flow, nil
 }
+
+// Only acknowledge commands from the configured account. The workflow name
+// may be invalid, so match the command envelope independently of dispatch.
+func (r route) commandReaction(a activity) bool {
+	if a.Note <= 0 || a.Author != r.Owner || a.Imported {
+		return false
+	}
+	for _, rule := range r.Rules {
+		act := rule.Action
+		if act.Command == "" || act.Reaction != "eyes" {
+			continue
+		}
+		if ok, e := r.matches(rule, a); e == nil && ok && regexp.MustCompile(act.Command).MatchString(a.Body) {
+			return true
+		}
+	}
+	return false
+}

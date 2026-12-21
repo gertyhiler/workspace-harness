@@ -100,7 +100,9 @@ user) echo '{"id":7,"username":"owner"}';;
 */events*) cat feed;;
 */merge_requests/1) printf '{"iid":1,"state":"opened","source_project_id":1,"target_project_id":1,"sha":"%s","source_branch":"feat/issue-5-test","target_branch":"main"}' "$(git rev-parse HEAD)";;
 */issues/5) echo '{"iid":5,"state":"opened"}';;
-*/notes/11/award_emoji) echo eyes >>reactions;;
+*/notes/*/award_emoji) echo "$8" >>reactions;;
+*/notes/12) cat rejected;;
+*/notes/13) cat fresh;;
 */notes/11) cat note;;
 *) exit 1;;
 esac`)
@@ -136,11 +138,50 @@ esac`)
 		t.Fatal(js, q.get("rejected:"+r.key()))
 	}
 	b, _ := os.ReadFile(filepath.Join(root, "reactions"))
-	if string(b) != "eyes\n" {
+	if string(b) != "name=eyes\n" {
 		t.Fatal(string(b))
 	}
 	var j factoryJob
 	if e = json.Unmarshal([]byte(ticketData(js[0])), &j); e != nil || j.Event.Source.Note != 11 {
 		t.Fatal(e, j)
+	}
+
+	bad := strings.ReplaceAll(strings.ReplaceAll(note, `"id":11`, `"id":12`), "hello", "$not-allowed")
+	write(t, filepath.Join(root, "rejected"), bad)
+	write(t, feed, `[{"id":4,"action_name":"commented on","author":{"id":7,"username":"owner"},"note":`+bad+`},{"id":3}]`)
+	for range 2 {
+		q.set("events:"+r.key(), "3")
+		if e = q.events(ctx, r, "poll"); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if len(q.list()) != 1 || !strings.Contains(q.get("rejected:"+r.key()), "note 12") {
+		t.Fatal(q.list())
+	}
+	fresh := strings.ReplaceAll(note, `"id":11`, `"id":13`)
+	write(t, filepath.Join(root, "fresh"), fresh)
+	write(t, feed, `[{"id":5,"action_name":"commented on","author":{"id":7,"username":"owner"},"note":`+fresh+`},{"id":4}]`)
+	if e = q.events(ctx, r, "poll"); e != nil {
+		t.Fatal(e)
+	}
+	b, _ = os.ReadFile(filepath.Join(root, "reactions"))
+	if len(q.list()) != 2 || string(b) != "name=eyes\nname=x\nname=eyes\n" {
+		t.Fatal(q.list(), string(b))
+	}
+}
+
+func TestFactoryIssueBinding(t *testing.T) {
+	r := route{scope: scope{Tracker: "jira", Prefix: "DEMO"}}
+	for _, v := range []struct{ branch, title, description, key, problem string }{
+		{"feat/DEMO-1", "DEMO-2", "DEMO-3", "DEMO-1", ""},
+		{"fix/session", "fix: session — DEMO-2", "DEMO-3", "DEMO-2", ""},
+		{"fix/session", "session", "[DEMO-3](https://example.org/browse/DEMO-3)", "DEMO-3", ""},
+		{"fix/session", "DEMO-3 DEMO-4", "DEMO-3", "", "ambiguous"},
+		{"fix/session", "OTHER-1", "XDEMO-1", "", "missing"},
+	} {
+		got, e := r.issueFor(mergeRequest{Source: v.branch, Title: v.title, Description: v.description})
+		if got != v.key || v.problem == "" && e != nil || v.problem != "" && (e == nil || !strings.Contains(e.Error(), v.problem)) {
+			t.Fatal(v, got, e)
+		}
 	}
 }
