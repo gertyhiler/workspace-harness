@@ -65,7 +65,7 @@ func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64,
 		if !ok || r.digest() != j.Policy || j.Due > now || j.Action != "" || !slices.Contains([]string{"queued", "retrying"}, j.State) || !s.fits(j, r, cap) {
 			continue
 		}
-		if j.Flow == "delivery" && slices.ContainsFunc(js, func(other factoryJob) bool {
+		if j.implementation() && slices.ContainsFunc(js, func(other factoryJob) bool {
 			return other.Route == j.Route && other.Issue == j.Issue && other.Flow == "triage" && other.State != "completed" && other.State != "cancelled"
 		}) {
 			continue
@@ -352,6 +352,7 @@ func (q queue) status(rs routes, asJSON bool) {
 	}
 	for _, j := range js {
 		fmt.Printf("%s  %s  %q  action=%s  attempts=%d  tokens=%d\n", j.Key, j.State, j.Reason, j.Action, j.Attempts, j.Tokens)
+		fmt.Println(" ", j.settings())
 		if j.Thread != "" {
 			fmt.Printf("  Codex %s  %q\n", j.Thread, j.Path)
 		}

@@ -75,7 +75,7 @@ projects:
 A **source** identifies where to read issues. A **trigger** selects eligible issues. A **workflow** tells the agent what to accomplish. Here each group member uses its own GitLab issue tracker. The `web` override retains the delivery label and selects `workflows/frontend-delivery.md`. The `booking` project still receives delivery tasks. New members inherit the configured group rules within the owner's trust boundary.
 
 - Merge named triggers field by field. Project overrides group, group overrides workspace. Inherit through WH group ancestry. Report conflicting group values that lack an explicit resolution. Never select by file order.
-- Inherit Codex model, reasoning effort, sandbox and approvals by default. Apply workspace, group, project and workflow overrides within the machine owner's permissions. An override can never widen that authority.
+- Inherit Codex model, reasoning effort, sandbox and approvals by default. Resolve model and reasoning effort independently, from workspace through parent and child groups, project, workflow and finally explicit enqueue flags. Persist the selection with the job. Retries keep that selection. Only model and effort can be overridden at enqueue. An override can never widen that authority.
 - Capacity limits apply together. A project limit cannot override a full machine or group.
 - Resolve exact project IDs within the binding. Scope a repository source to its approved provider, host and repository. Missing or ambiguous routing blocks only affected work. Revalidate eligibility before dispatch. Reconcile changed rules before further external actions.
 

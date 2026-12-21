@@ -23,7 +23,7 @@ func (r route) checkout(j *factoryJob, remove, apply bool) (string, error) {
 	if e = r.checkOrigin(); e != nil {
 		return "", e
 	}
-	if j.Flow != "delivery" {
+	if !j.implementation() {
 		return r.Repo, nil
 	}
 	if j.Path != "" {

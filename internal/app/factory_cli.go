@@ -20,7 +20,7 @@ const factoryHelp = `wh factory · local pilot
   status [--json]                   durable machine queue
   inspect KEY [--project ID]        read ticket state only
   workflows [--cwd ROOT]            list Markdown workflow names
-  enqueue KEY --workflow NAME [--project ID] [--fresh]
+  enqueue KEY --workflow NAME [--project ID] [--fresh] [--model ID] [--effort LEVEL] [--mr IID --sha SHA]
   pause|resume|boost|cancel TASK    request scheduler action using full task key
   resume TASK --fresh               use replacement thread after manual inspection
   cleanup --dry-run|--apply          inspect or remove eligible merged checkouts
@@ -74,10 +74,13 @@ func factoryCLI(args []string) error {
 	for i := 1; i < len(args); i++ {
 		k := args[i]
 		switch k {
-		case "--mr", "--comment", "--workflow", "--project", "--max-agents", "--poll", "--cwd":
+		case "--model", "--effort", "--sha", "--mr", "--comment", "--workflow", "--project", "--max-agents", "--poll", "--cwd":
 			i++
-			if i >= len(args) {
+			if i >= len(args) || strings.HasPrefix(args[i], "--") {
 				return fmt.Errorf("missing %s", k)
+			}
+			if _, exists := opts[k]; exists {
+				return fmt.Errorf("duplicate %s", k)
 			}
 			opts[k] = args[i]
 		case "--manual-only", "--json", "--dry-run", "--apply", "--fresh":
@@ -88,6 +91,10 @@ func factoryCLI(args []string) error {
 			}
 			pos = append(pos, k)
 		}
+	}
+	choice, err := parseSelection(cmd, opts)
+	if err != nil {
+		return err
 	}
 	if opts["--dry-run"] != "" && cmd != "cleanup" {
 		return errors.New("use preview for tracker dry runs")
@@ -133,7 +140,7 @@ func factoryCLI(args []string) error {
 			defer unlock()
 		}
 		for _, r := range rr {
-			if cmd == "preview" && r.Text["delivery"] != "" && r.Tracker != "fixture" {
+			if cmd == "preview" && (r.Text["delivery"] != "" || r.Text["implement"] != "") && r.Tracker != "fixture" {
 				path, err := r.checkout(&factoryJob{Flow: "delivery", Branch: "feat/wh-factory-preflight"}, false, false)
 				if err != nil {
 					return err
@@ -252,13 +259,18 @@ func factoryCLI(args []string) error {
 		}
 		if cmd == "inspect" {
 			fmt.Printf("%s %s %s %q\n", r.ID, id, t.State, t.Status)
+			for _, j := range q.list() {
+				if j.Route == r.key() && j.Issue == id {
+					fmt.Println(j.Key, j.State, j.settings())
+				}
+			}
 			return nil
 		}
 		if t.State != "opened" {
 			return errors.New("issue closed")
 		}
 		if opts["--fresh"] != "" {
-			if opts["--workflow"] != "triage" || r.Tracker != "gitlab" || !singleLabel(t, "needs-triage") {
+			if choice.CandidateMR != 0 || opts["--workflow"] != "triage" || r.Tracker != "gitlab" || !singleLabel(t, "needs-triage") {
 				return errors.New("expected an open GitLab triage")
 			}
 			unlock, err := inputLock(factoryDir(), "scheduler")
@@ -270,9 +282,14 @@ func factoryCLI(args []string) error {
 				return err
 			}
 		}
-		k, e := q.enqueue(r, id, opts["--workflow"], false)
+		k, e := q.enqueueWith(r, id, opts["--workflow"], false, choice)
 		if e == nil {
-			fmt.Println(k, "· running =", q.active())
+			for _, j := range q.list() {
+				if j.Key == k {
+					fmt.Println(k, j.State, j.settings(), "· running =", q.active())
+					break
+				}
+			}
 		}
 		return e
 	case "cleanup":

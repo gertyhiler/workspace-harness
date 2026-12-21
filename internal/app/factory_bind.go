@@ -58,7 +58,7 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 		if j.MR == 0 && old.MR > 0 {
 			j.MR = old.MR
 		}
-		if run.Session == "implementer" && j.Thread == "" && old.Path != "" && (old.Flow == "delivery" || old.Event != nil && old.Event.Session == "implementer") {
+		if run.Session == "implementer" && j.Thread == "" && old.Path != "" && (old.implementation() || old.Event != nil && old.Event.Session == "implementer") {
 			j.Thread = old.Thread
 			j.Path = old.Path
 			j.Branch = old.Branch

@@ -42,6 +42,36 @@ wh factory cleanup --dry-run
 
 Choose one workflow per decision. Manual enqueue authorizes the workflow even without a matching label. Repeated enqueue returns the existing key. Resume explicitly after clearing blockers. Use `resume TASK --fresh` only after inspecting the old thread and any external effects. Pause and cancel request an interrupt through the running scheduler. Stop leaves live turns running and preserves their IDs for reconciliation on restart. Live questions and approvals retain capacity. Answer them in Codex. If a turn has already ended with a blocker, supply the missing context there and resume after the thread is idle.
 
+## Choose a model
+
+Set defaults in the workspace's private Factory configuration. Use model IDs available to the local Codex account.
+
+```yaml
+workflows:
+  implement: {model: example-large, reasoning_effort: high}
+  deliver-to: {model: example-small, reasoning_effort: low}
+```
+
+Use either flag independently on a new job.
+
+```sh
+wh factory enqueue DEMO-7 --workflow implement --model example-large --effort medium
+wh factory inspect DEMO-7
+wh factory status --json
+```
+
+Each field inherits in increasing priority from Codex, workspace, parent and child groups, project, workflow and enqueue. The queue stores the resulting explicit choices as `Model` and `Effort`. Empty values (shown as `default`) defer to Codex. These fields describe the requested configuration. Codex determines model availability. Retries and resume keep the selection. A duplicate enqueue with a conflicting explicit choice fails. Sandbox, approvals and budgets remain under trusted configuration.
+
+## Delegate a reviewed candidate
+
+A project can instruct its implementation agent to enqueue the next workflow when project rules permit it. Record evidence, scope, limits and verification steps for the reviewed SHA in the MR. Include both `{mr.iid}` and `{mr.sha}` in the receiving Markdown. Use a separate workflow name for the receiving thread.
+
+```sh
+wh factory enqueue DEMO-7 --project web --workflow deliver-to --mr 42 --sha "$reviewed_sha"
+```
+
+The pair is required for these templates. The key includes the MR and full 40-character commit ID. Repeating the same request reuses its job. Before dispatch Factory checks the open MR, project, target, issue or parent and head SHA. Recheck the head before any external action. A different revision requires new evidence and a new enqueue. Project instructions define the permitted actions and stopping point. Enqueue alone proves neither delivery nor acceptance.
+
 ## Add a manual workflow
 
 In an initialized workspace, create a UTF-8 file in `.factory/workflows/`. The filename without `.md` is the workflow name. Use a lowercase ASCII letter first, then lowercase letters, digits or hyphens. For example, write the following line in `.factory/workflows/inspect-change.md`.
@@ -57,7 +87,7 @@ wh factory enqueue DEMO-7 --workflow inspect-change
 
 Use `--project ID` for ambiguous routes. Manual workflows need no YAML entry, restart or repeat initialization. Review the file before enqueueing. The scheduler pins its contents for the job. Editing it before dispatch pauses that job. Restore the reviewed content and resume to continue. Unrelated tasks keep their original policy.
 
-Custom workflows run from the verified project checkout. They inherit the project policy and receive the rendered Markdown as their prompt. Use `{issue}` for the Jira key or GitLab link. The agent follows project rules for locating existing worktrees and making changes. Only `delivery` provisions a new branch and worktree and verifies an MR. For custom workflows, completed means the Codex turn returned a report. It does not certify any external effect. Adding a file never schedules work on its own.
+Custom workflows run from the verified project checkout. They inherit the project policy and receive the rendered Markdown as their prompt. Use `{issue}` for the Jira key or GitLab link. The agent follows project rules for locating existing worktrees and making changes. Both `implement` and legacy `delivery` provision a branch and worktree and verify an MR. For Jira, `implement` stops verification at the Draft MR. Legacy `delivery` also checks QA evidence. For custom workflows, completed means the Codex turn returned a report. It does not certify any external effect. Adding a file never schedules work on its own.
 
 To override limits, declare the name under `workflows` in YAML. To enable automatic dispatch, configure a GitLab trigger explicitly. Both changes require reviewing and initializing the configuration again. Keep files private, regular, nonempty and at most 128 KiB. Avoid symbolic links.
 

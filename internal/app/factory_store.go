@@ -8,10 +8,12 @@ import (
 	_ "modernc.org/sqlite"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 type factoryJob struct {
+	selection
 	Event                                                                            *eventRun
 	WorkflowHash                                                                     string
 	ManualPolicy                                                                     policy
@@ -121,12 +123,19 @@ func (q queue) action(key, action string) error {
 	return nil
 }
 func (q queue) enqueue(r route, id, flow string, auto bool) (string, error) {
+	return q.enqueueWith(r, id, flow, auto, selection{})
+}
+
+func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection) (string, error) {
 	if auto && r.Text[flow] == "" {
 		return "", errors.New("unknown workflow")
 	}
 	key := r.Workspace + "/" + r.ID + "/" + id + "/" + flow
+	if choice.CandidateMR > 0 {
+		key += fmt.Sprintf("/mr-%d/%s", choice.CandidateMR, choice.CandidateSHA)
+	}
 	now := time.Now().Unix()
-	j := factoryJob{Key: key, Issue: id, Flow: flow, Auto: auto, Route: r.key(), Created: now, Policy: r.digest()}
+	j := factoryJob{selection: choice, Key: key, Issue: id, Flow: flow, Auto: auto, Route: r.key(), Created: now, Policy: r.digest()}
 	if r.Text[flow] == "" {
 		effective, hash, e := r.manual(flow)
 		if e != nil {
@@ -134,7 +143,14 @@ func (q queue) enqueue(r route, id, flow string, auto bool) (string, error) {
 		}
 		j.WorkflowHash = hash
 		j.ManualPolicy = effective.Flows[flow]
+		r = effective
 	}
+	wantsMR := strings.Contains(r.Text[flow], "{mr.iid}")
+	wantsSHA := strings.Contains(r.Text[flow], "{mr.sha}")
+	if wantsMR != wantsSHA || wantsMR != (choice.CandidateMR > 0) {
+		return "", errors.New("candidate workflows require both {mr.iid} and {mr.sha} with --mr and --sha")
+	}
+	j.selectPolicy(r.Flows[flow])
 	j.state("queued", "awaiting slot")
 	data, e := json.Marshal(j)
 	if e != nil {
@@ -149,6 +165,9 @@ func (q queue) enqueue(r route, id, flow string, auto bool) (string, error) {
 			if old.Key == key {
 				if old.Route != r.key() {
 					return "", errors.New("duplicate workspace ID")
+				}
+				if choice.Model != "" && choice.Model != old.Model || choice.Effort != "" && choice.Effort != old.Effort {
+					return "", fmt.Errorf("existing job %s already has %s", key, old.settings())
 				}
 				if auto && old.State == "completed" && old.Policy == r.digest() {
 					return key, q.action(key, "reopen")

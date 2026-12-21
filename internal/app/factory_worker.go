@@ -31,7 +31,7 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 	j.Evidence = report(turn)
 	if j.Evidence == "" {
 		j.state("waiting_input", "inspect incomplete turn in codex agents")
-	} else if j.Event != nil || r.Tracker == "fixture" || j.Flow != "delivery" && (j.Flow != "triage" || r.Tracker != "gitlab") {
+	} else if j.Event != nil || r.Tracker == "fixture" || !j.implementation() && (j.Flow != "triage" || r.Tracker != "gitlab") {
 		j.state("completed", "report in codex agents")
 	} else if j.Flow == "triage" {
 		j.DecisionTurn = turn.ID
@@ -76,6 +76,12 @@ func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
 		j.retry(r.Flows[j.Flow], err.Error())
 	} else if r.Tracker == "gitlab" && (!slices.Contains(t.Labels, "ready-for-human") || r.eligible(t) != "" || slices.Contains(t.Labels, "ready-for-agent")) {
 		j.retry(r.Flows[j.Flow], "finish review handoff labels")
+	} else if j.Flow == "implement" && r.Tracker == "jira" {
+		if !m.Draft {
+			j.state("waiting_input", "expected Draft MR")
+		} else {
+			j.state("completed", fmt.Sprintf("implementation MR verified !%d @ %s", m.IID, m.SHA))
+		}
 	} else if r.Tracker == "jira" {
 		if t.QAReady && m.Draft && t.Assigned && t.QAComment {
 			j.state("completed", fmt.Sprintf("QA status verified !%d @ %s", m.IID, m.SHA))
@@ -95,7 +101,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		q.save(j)
 		return nil
 	}
-	pol := r.Flows[j.Flow]
+	pol := j.executionPolicy(r.Flows[j.Flow])
 	c, e := connectCodex(ctx)
 	if e != nil {
 		return e
@@ -116,6 +122,17 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		q.save(j)
 		return nil
 	}
+	if j.CandidateMR > 0 && r.Tracker != "fixture" {
+		m, err := r.mr(ctx, j.CandidateMR)
+		if err != nil {
+			return err
+		}
+		if err = j.checkCandidate(r, t, m); err != nil {
+			j.state("waiting_input", err.Error())
+			q.save(j)
+			return nil
+		}
+	}
 	if j.Flow == "triage" && r.Tracker == "gitlab" {
 		if !singleLabel(t, "needs-triage") {
 			return errors.New("expected needs-triage")
@@ -125,7 +142,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 			return e
 		}
 	}
-	if j.Branch == "" && j.Flow == "delivery" {
+	if j.Branch == "" && j.implementation() {
 		j.Branch = branchName(r, j, t)
 	}
 	if pol.Attempts > 0 && j.Attempts >= pol.Attempts {
@@ -212,7 +229,7 @@ func (q queue) watch(ctx context.Context, c *codexClient, r route, j *factoryJob
 	}()
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
-	pol := r.Flows[j.Flow]
+	pol := j.executionPolicy(r.Flows[j.Flow])
 	last := time.Now()
 	for {
 		select {

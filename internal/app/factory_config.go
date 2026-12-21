@@ -15,7 +15,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const pilotVersion = "0.12.0-factory.5.1"
+const pilotVersion = "0.12.0-factory.6"
 
 type trigger struct {
 	Label    string
@@ -259,6 +259,9 @@ func (r route) loadWorkflow(name string, over policy, manual bool) (policy, stri
 	}
 	pol := r.policy
 	pol.apply(over)
+	if err := validateChoice(pol.Model, pol.Effort); err != nil {
+		return policy{}, "", err
+	}
 	if pol.Attempts == 0 {
 		pol.Attempts = 3
 	}

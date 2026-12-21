@@ -313,6 +313,7 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 		}
 	}
 	j := factoryJob{Key: key, Event: run, Flow: flow, Issue: a.Issue, MR: a.MR, Route: r.key(), Policy: r.digest(), Created: time.Now().Unix(), Boost: run.Interrupt}
+	j.selectPolicy(r.Flows[flow])
 	if e = q.bind(ctx, r, &j); e != nil {
 		return e
 	}

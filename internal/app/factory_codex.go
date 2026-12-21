@@ -216,7 +216,7 @@ func assignment(j factoryJob, r route) string {
 	if j.Event != nil {
 		return eventPrompt(j, r, ref)
 	}
-	return strings.TrimSpace(strings.NewReplacer("{issue}", ref, "{branch}", j.Branch, "{base}", j.Base, "{target}", r.Target, "{reviewer}", r.Reviewer, "{reason}", j.Reason).Replace(r.Text[j.Flow]))
+	return strings.TrimSpace(strings.NewReplacer("{mr.iid}", fmt.Sprint(j.CandidateMR), "{mr.sha}", j.CandidateSHA, "{issue}", ref, "{branch}", j.Branch, "{base}", j.Base, "{target}", r.Target, "{reviewer}", r.Reviewer, "{reason}", j.Reason).Replace(r.Text[j.Flow]))
 }
 
 // The shared server also sends unrelated events with scalar status fields.
