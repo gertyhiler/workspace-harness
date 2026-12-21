@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,6 +37,12 @@ workflows:
 		write(t, filepath.Join(root, ".factory/workflows/"+flow+".md"), flow)
 	}
 	rs, e := factoryRoutes(root)
+	if runtime.GOOS == "windows" {
+		if e == nil || !strings.Contains(e.Error(), "unsafe .factory/config.yaml") {
+			t.Fatalf("expected fail-closed config on Windows: %v", e)
+		}
+		t.Skip("Factory requires Unix permission checks")
+	}
 	if e != nil {
 		t.Fatal(e)
 	}
