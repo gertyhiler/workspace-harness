@@ -170,3 +170,14 @@ func TestIsolatedCheckpoint(t *testing.T) {
 		t.Fatal("unexpected snapshot")
 	}
 }
+
+func TestProtectLongLivedWorktrees(t *testing.T) {
+	for _, name := range []string{"dev", "main", "staging", "qa", "trunk", "release/v1", "PROD/one", "checkpoint/topic", "custom/default"} {
+		if !protectedWorktree(name, "custom/default") {
+			t.Fatal(name)
+		}
+	}
+	if protectedWorktree("fix/issue-42-cart", "main") {
+		t.Fatal("task branch blocked")
+	}
+}

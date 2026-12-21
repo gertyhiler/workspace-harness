@@ -77,7 +77,7 @@ Use standard Git metadata directories and a checkout on the same filesystem as i
 
 Run `wh worktree sweep --json` in a workspace to inspect linked checkouts.
 Use `wh worktree pin PROJECT BRANCH --apply` to exclude a branch and
-`unpin` to restore normal handling. The primary checkout is always protected.
+`unpin` to restore normal handling. The primary checkout, unprefixed branches (including dev), origin/HEAD and conventional release and environment namespaces are protected. Pin any custom long-lived branches before enabling cleanup.
 Run `wh worktree enroll --apply` after reviewing the local projects and their
 origins. Enrollment stays on this computer. Run `wh worktree sweep --apply`
 to reconcile, or install the per-workspace job with

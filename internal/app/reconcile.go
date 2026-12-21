@@ -151,6 +151,7 @@ func (s *Session) sweepWorktrees(o Options, bad Result) Result {
 			issue(&r, p.ID+": inventory unavailable")
 			continue
 		}
+		defaultBranch := strings.TrimPrefix(git(root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"), "refs/remotes/origin/")
 		enrolled := trusted && c.Origins[root] != "" && c.Origins[root] == originPin(root)
 		for _, record := range strings.Split(raw, "\x00\x00") {
 			fields := strings.Split(record, "\x00")
@@ -178,7 +179,7 @@ func (s *Session) sweepWorktrees(o Options, bad Result) Result {
 				status = "missing"
 			case branch == "":
 				status = "detached"
-			case branch == "main" || branch == "staging" || branch == "production" || branch == "master" || branch == "develop":
+			case protectedWorktree(branch, defaultBranch):
 				status = "protected"
 			case s.verifiedTree(p, path) == "" || head == "":
 				status = "unverified"
@@ -324,4 +325,18 @@ $id=(Get-StartApps | Where-Object Name -eq 'Windows PowerShell' | Select-Object 
 if (!$id){exit 1}
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($xml))`, n))
 	return ok
+}
+
+// Only task branches with a namespace are eligible. Protect conventional
+// environment namespaces and the configured remote default independently.
+func protectedWorktree(branch, defaultBranch string) bool {
+	prefix, _, named := strings.Cut(strings.ToLower(branch), "/")
+	if !named || strings.EqualFold(branch, defaultBranch) {
+		return true
+	}
+	switch prefix {
+	case "dev", "develop", "development", "production", "production-ready", "prod", "testenv", "stage", "staging", "qa", "uat", "main", "master", "release", "releases", "deploy", "environments", "env", "checkpoint":
+		return true
+	}
+	return false
 }
