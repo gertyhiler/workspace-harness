@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -12,13 +13,15 @@ import (
 
 // Authorization is host-local. Neither a project file nor a tracker response can enroll a checkout.
 type sweepPolicy struct {
-	Digest  string
-	Origins map[string]string
-	Pins    map[string]bool
+	Digest      string
+	Origins     map[string]string
+	Pins        map[string]bool
+	Checkpoints map[string]string
 }
 type observationWT struct {
-	Fingerprint string
-	Since       time.Time
+	Fingerprint                      string
+	Since                            time.Time
+	CheckpointMode, CheckpointResult string
 }
 type sweepState struct {
 	LastFull time.Time
@@ -62,6 +65,7 @@ func (s *Session) sweepWorktrees(o Options, bad Result) Result {
 	}
 	if len(a) == 1 && a[0] == "enroll" {
 		c.Digest = s.M.Digest
+		c.Checkpoints = nil
 		c.Origins = map[string]string{}
 		for _, p := range s.M.Projects {
 			if p.Remote() {
@@ -95,6 +99,17 @@ func (s *Session) sweepWorktrees(o Options, bad Result) Result {
 	trusted := c.Digest != "" && c.Digest == s.M.Digest
 	if !trusted && o.Apply {
 		return fail(5, errors.New("review workspace and run wh worktree enroll --apply"))
+	}
+	if len(a) == 3 && a[0] == "checkpoint" {
+		root := s.path(s.M.Find(a[1]))
+		if c.Origins[root] == "" || originPin(root) != c.Origins[root] || !slices.Contains([]string{"off", "local", "separate", "task"}, a[2]) {
+			return bad
+		}
+		if c.Checkpoints == nil {
+			c.Checkpoints = map[string]string{}
+		}
+		c.Checkpoints[root] = a[2]
+		return write()
 	}
 	if len(a) == 1 && a[0] == "watch" {
 		return scheduleJob(Options{Args: []string{"schedule", "install"}, Apply: o.Apply}, "wh-trees-"+key(s.Root), s.Root, "trees-"+s.M.Digest, receipt)
@@ -170,11 +185,11 @@ func (s *Session) sweepWorktrees(o Options, bad Result) Result {
 				dirty, err := gitResult(path, "status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=none")
 				ref := mainRef(root)
 				remote := git(root, "rev-parse", "--verify", "refs/remotes/origin/"+branch+"^{commit}")
-				fingerprint := key(record + "\x00" + dirty + "\x00" + remote)
+				fingerprint := key(record + "\x00" + dirty + "\x00" + remote + changeTimes(path, dirty))
 				if old.Fingerprint != fingerprint || old.Since.IsZero() || old.Since.After(now) {
-					old = observationWT{fingerprint, now}
+					old = observationWT{Fingerprint: fingerprint, Since: now}
 				}
-				next.Seen[id] = old
+
 				idle := now.Sub(old.Since) >= 24*time.Hour
 				item["idle"] = idle
 				item["since"] = old.Since.Format(time.RFC3339)
@@ -189,8 +204,11 @@ func (s *Session) sweepWorktrees(o Options, bad Result) Result {
 					status = "dirty"
 				case exists(filepath.Join(admin, "codex-archive.config")):
 					status = "managed"
-					if idle && o.Apply && enrolled && lookupReview(root, branch, head) != "open" {
-						status = "managed-review"
+					if idle && o.Apply && enrolled {
+						state := lookupReview(root, branch, head)
+						if state != "open" && state != "merged" {
+							status = "managed-review"
+						}
 					}
 
 				case !enrolled:
@@ -210,6 +228,15 @@ func (s *Session) sweepWorktrees(o Options, bad Result) Result {
 				}
 				attention := idle && status != "open" && status != "removed" && status != "locked" && status != "active" && status != "managed"
 				item["attention"] = attention
+				mode := c.Checkpoints[root]
+				if attention && enrolled && o.Apply && old.CheckpointMode != mode && (status == "dirty" || status == "no-matching-review" || status == "open-head-differs") && mode != "" && mode != "off" && inactiveTree(path) {
+					old.CheckpointMode = mode
+					old.CheckpointResult = checkpoint(path, branch, head, c.Origins[root], mode)
+				}
+				next.Seen[id] = old
+				if old.CheckpointResult != "" {
+					item["checkpoint"] = old.CheckpointResult
+				}
 				if attention {
 					notices = append(notices, id+fingerprint+status)
 				}
@@ -252,4 +279,17 @@ func (s *Session) treeReport() Result {
 		return fail(5, errors.New("run wh worktree sweep --apply first"))
 	}
 	return ok(x.Report...)
+}
+
+func changeTimes(path, status string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(status, "\x00") {
+		if len(line) < 4 || !filepath.IsLocal(line[3:]) {
+			continue
+		}
+		if st, e := os.Lstat(filepath.Join(path, line[3:])); e == nil {
+			fmt.Fprintf(&b, "/%d:%d", st.ModTime().UnixNano(), st.Size())
+		}
+	}
+	return b.String()
 }

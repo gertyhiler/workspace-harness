@@ -2,7 +2,9 @@
 
 **One map for the repositories you work on together.** WH is an offline-first CLI for developers and coding agents. Start in a frontend checkout, find the service that owns reservations and check which worktree you are about to edit.
 
-[v0.12.0 · Early Access](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.12.0) · [Install](#install) · [Setup prompt](#setup-prompt) · [Manual setup](#manual-setup) · [Commands](#commands) · [Русский](README.ru.md)
+[v0.13.0 · Early Access](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.13.0) · [Install](#install) · [Setup prompt](#setup-prompt) · [Manual setup](#manual-setup) · [Commands](#commands) · [Русский](README.ru.md)
+
+Start with `wh worktree sweep --json` to preview linked checkouts. [Scheduled cleanup](docs/workflows/worktree.md#reconcile-linked-worktrees) requires local enrollment.
 
 ```sh
 wh resolve "web backend"

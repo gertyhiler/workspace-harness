@@ -19,7 +19,7 @@ func (s *Session) worktree(o Options, bad Result) Result {
 	if len(a) == 1 && a[0] == "report" {
 		return s.treeReport()
 	}
-	if len(a) > 0 && slices.Contains([]string{"enroll", "pin", "unpin", "sweep", "watch", "unwatch", "tick"}, a[0]) {
+	if len(a) > 0 && slices.Contains([]string{"checkpoint", "enroll", "pin", "unpin", "sweep", "watch", "unwatch", "tick"}, a[0]) {
 		return s.sweepWorktrees(o, bad)
 	}
 	if len(a) == 1 && a[0] == "trust" {

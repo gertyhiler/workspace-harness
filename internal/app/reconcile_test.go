@@ -138,3 +138,35 @@ func TestRetireExactIntegratedHead(t *testing.T) {
 		t.Fatal("incorrect branch cleanup")
 	}
 }
+
+func TestIsolatedCheckpoint(t *testing.T) {
+	r, root, _, _ := inputFixture(t)
+	remote := filepath.Join(r, "remote.git")
+	g(t, root, "init", "--bare", remote)
+	g(t, root, "remote", "add", "origin", remote)
+	g(t, root, "config", "user.name", "Test")
+	g(t, root, "config", "user.email", "test@example.org")
+	g(t, root, "config", "commit.gpgsign", "false")
+	d := filepath.Join(r, ".worktrees/web/feat/a")
+	g(t, root, "worktree", "add", "-b", "feat/a", d)
+	h := git(d, "rev-parse", "HEAD")
+	write(t, filepath.Join(d, ".gitignore"), ".env\n# staged\n")
+	g(t, d, "add", ".gitignore")
+	write(t, filepath.Join(d, ".gitignore"), ".env\n# changed\n")
+	write(t, filepath.Join(d, ".env"), "private")
+	write(t, filepath.Join(d, "notes"), "local")
+	index := git(d, "write-tree")
+	for _, mode := range []string{"local", "separate", "separate"} {
+		got := checkpoint(d, "feat/a", h, originPin(root), mode)
+		if got != "local" && got != "published" {
+			t.Fatal(got)
+		}
+		if git(d, "write-tree") != index || git(d, "rev-parse", "HEAD") != h || len(trees(root)) != 2 {
+			t.Fatal("changed checkout")
+		}
+	}
+	ref := "refs/heads/checkpoint/feat/a"
+	if git(remote, "show", ref+":.gitignore") != ".env\n# changed" || git(remote, "ls-tree", ref, "notes", ".env") != "" || git(remote, "rev-list", "--count", ref) != "2" {
+		t.Fatal("unexpected snapshot")
+	}
+}

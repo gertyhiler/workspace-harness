@@ -1,9 +1,14 @@
-# CLI · 0.12.0
+# CLI · 0.13.0
 
 See [operator guide](../workflows/operator.md) for setup, profile trust and rollback. Resolve from the current working directory unless `--cwd PATH` is supplied. Human output defaults to compact Markdown. Queries support `--json`. Never require an LLM.
 
 | First gate | Command | Effect |
 |---|---|---|
+| 0.13 | `wh worktree enroll [--apply]` | Review or pin local repository identities. Resets checkpoint opt-ins. |
+| 0.13 | `wh worktree sweep [--apply]`, `wh worktree report` | Inspect locally, apply bounded cleanup or retrieve the last saved JSON report. |
+| 0.13 | `wh worktree watch` or `unwatch [--apply]` | Install or remove a receipt-checked scheduler per workspace. |
+| 0.13 | `wh worktree pin` or `unpin PROJECT BRANCH [--apply]` | Exclude a branch from automation or restore normal checks. |
+| 0.13 | `wh worktree checkpoint PROJECT MODE [--apply]` | [Choose backup policy](../workflows/worktree.md#optional-checkpoints) for one enrolled repository. |
 | 0.12 | `wh worktree trust [--apply]` | Inspect or grant local workspace input trust. |
 | 0.12 | `wh worktree add PROJECT BRANCH [--dry-run]` | Create a new branch and prepare its checkout. |
 | 0.12 | `wh worktree remove PROJECT BRANCH [--apply]` | Preview or remove a clean task checkout, keeping its branch. |

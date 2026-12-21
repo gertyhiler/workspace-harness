@@ -2,6 +2,13 @@
 
 User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
 
+## [0.13.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.13.0) · 2026-12-21
+
+- Inspect linked checkouts, pin exceptions and opt into scheduled reconciliation on macOS or Linux.
+- Preserve uncertain integrations. Remove only verified clean worktrees and try normal local branch deletion.
+- Read local JSON reports and receive deduplicated desktop reminders after 24 hours without observed progress.
+- Choose checkpoint behavior per repository. Defaults preserve existing maps and leave automatic publication disabled.
+
 ## [0.12.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.12.0) · 2026-12-20
 
 - Create and safely remove task checkouts under the scoped worktree root.

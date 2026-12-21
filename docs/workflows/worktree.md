@@ -93,3 +93,40 @@ locked trees, unowned files, runtime-managed checkouts and remote branches.
 An offline or unavailable provider cannot authorize cleanup. The local JSON
 report is suitable for separate agent automation. WH does not infer intent
 from conversations or send tracker messages.
+
+Use a stable installed binary. On macOS the LaunchAgent runs every 15 minutes.
+On Linux the systemd user timer runs at the same interval. The job samples
+changes to refs, status and file timestamps, and repeats provider checks at least
+daily while the machine is running. Run an applied sweep explicitly after a
+session or merge for immediate reconciliation. Inspect the last result with
+`wh worktree report --json`. Desktop notices use osascript or notify-send.
+A desktop notification is a hint to review the report, not a task assignment.
+
+Use authenticated gh for github.com and glab for GitLab, Git and lsof.
+Refresh origin/main through normal project maintenance. Only exact ancestry
+and a matching live main qualify. Review squash merges, stale refs, orphan
+reflog commits, root symlinks to another checkout, out-of-workspace checkouts
+and managed editor trees separately. WH tries git branch -d after removal.
+If a tool depends on a checkout through a nested link or a closed editor
+session, pin the branch. Remove the schedule before moving the binary.
+After a map change, unwatch, review, enroll and watch again.
+
+### Optional checkpoints
+
+Keep the default `off` on public or untrusted repositories. After enrollment
+use `wh worktree checkpoint PROJECT MODE --apply` only after reviewing every
+task branch, tracked file, hook, remote and CI policy for that project.
+Re-enrolling clears this consent. Only inactive, eligible trees with unchanged
+work for 24 hours are considered, once per observed change.
+
+- `local` stores a tracked-file snapshot under refs/wh/checkpoints/BRANCH.
+- `separate` also pushes it to checkpoint/BRANCH on origin.
+- `task` only pushes existing commits to their task branch. It never advances
+  the working branch with a synthetic commit.
+
+An isolated checkout runs normal commit hooks for WIP snapshots. A failure
+may leave that checkout registered for inspection. No force push, ignored
+input collection or untracked file collection. Staged and working changes
+are represented by the tracked working file state, not separate versions.
+Inspect tracked secrets and commit history before opting in. This is not
+a secret scanner. CI may run on push. Review retained checkpoint refs manually.
