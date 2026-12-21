@@ -99,6 +99,8 @@ Other WH projects remain available for permitted investigation. Reading related 
 
 ## Workflow contract
 
+Manual workflow names come from Markdown filenames. Only the built-in names `triage` and `delivery` have specialized lifecycle rules. See [manual workflow registration](../workflows/factory.md#add-a-manual-workflow) for invocation, trust and completion semantics.
+
 | Workflow | Entry | Expected outcome |
 |---|---|---|
 | `triage` | Configured intake label or equivalent rule | Research, relevant evidence, unresolved questions and a recommendation for the owner. A verified ready-for-agent handoff starts a separate delivery thread. |

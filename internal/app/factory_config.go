@@ -5,15 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gertyhiler/workspace-harness/internal/model"
 	"go.yaml.in/yaml/v3"
 )
 
-const pilotVersion = "0.12.0-factory.3"
+const pilotVersion = "0.12.0-factory.4"
 
 type trigger struct {
 	Label    string
@@ -131,18 +133,7 @@ func factoryRoutes(root string) ([]route, error) {
 	if !same(root, s.Root) {
 		return nil, errors.New("workspace binding changed")
 	}
-	read := func(file string) ([]byte, error) {
-		path, e := model.Resolve(root, ".factory/"+file)
-		if e != nil {
-			return nil, e
-		}
-		st, e := os.Lstat(path)
-		if e != nil || !st.Mode().IsRegular() || st.Size() > 128*1024 || st.Mode().Perm()&0022 != 0 {
-			return nil, fmt.Errorf("missing or unsafe .factory/%s", file)
-		}
-		return os.ReadFile(path)
-	}
-	raw, err := read("config.yaml")
+	raw, err := readFactoryFile(root, "config.yaml", false)
 	if err != nil {
 		return nil, err
 	}
@@ -211,37 +202,25 @@ func factoryRoutes(root string) ([]route, error) {
 			r.Target = "main"
 		}
 		for name, over := range c.Workflows {
-			if !model.ValidID(name) {
-				return nil, errors.New("invalid workflow name")
-			}
-			pol := r.policy
-			pol.apply(over)
-			if pol.Attempts == 0 {
-				pol.Attempts = 3
-			}
-			if pol.Minutes == 0 {
-				pol.Minutes = 180
-			}
-			if pol.Minutes < 0 || pol.Tokens < 0 || pol.Attempts < 0 || r.RetainHours < 0 {
-				return nil, errors.New("negative limit")
-			}
-			if pol.Sandbox != "" && pol.Sandbox != "read-only" && pol.Sandbox != "workspace-write" {
-				return nil, errors.New("unsupported sandbox")
-			}
-			if pol.Approval != "" && pol.Approval != "on-request" && pol.Approval != "untrusted" {
-				return nil, errors.New("unsupported approval setting")
-			}
-			b, e := read("workflows/" + name + ".md")
+			pol, text, e := r.loadWorkflow(name, over, false)
 			if e != nil {
 				return nil, e
 			}
 			r.Flows[name] = pol
-			r.Text[name] = string(b)
+			r.Text[name] = text
 		}
 		for k, t := range r.Triggers {
 			if t.Enabled != nil && !*t.Enabled {
 				delete(r.Triggers, k)
 				continue
+			}
+			if _, ok := r.Flows[t.Workflow]; !ok {
+				pol, text, e := r.loadWorkflow(t.Workflow, policy{}, false)
+				if e != nil {
+					return nil, e
+				}
+				r.Flows[t.Workflow] = pol
+				r.Text[t.Workflow] = text
 			}
 			if r.Tracker != "gitlab" || t.Label == "" || r.Text[t.Workflow] == "" {
 				return nil, fmt.Errorf("%s: invalid trigger %s", p.ID, k)
@@ -253,4 +232,105 @@ func factoryRoutes(root string) ([]route, error) {
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+func readFactoryFile(root, file string, manual bool) ([]byte, error) {
+	path, e := model.Resolve(root, ".factory/"+file)
+	if e != nil {
+		return nil, e
+	}
+	st, e := os.Lstat(path)
+	if e != nil || !st.Mode().IsRegular() || st.Size() > 128*1024 || st.Mode().Perm()&0022 != 0 && !(manual && privateTemplate(path, st)) {
+		return nil, fmt.Errorf("missing or unsafe .factory/%s", file)
+	}
+	return os.ReadFile(path)
+}
+
+func (r route) loadWorkflow(name string, over policy, manual bool) (policy, string, error) {
+	if !model.ValidID(name) {
+		return policy{}, "", errors.New("invalid workflow name")
+	}
+	pol := r.policy
+	pol.apply(over)
+	if pol.Attempts == 0 {
+		pol.Attempts = 3
+	}
+	if pol.Minutes == 0 {
+		pol.Minutes = 180
+	}
+	if pol.Minutes < 0 || pol.Tokens < 0 || pol.Attempts < 0 || r.RetainHours < 0 {
+		return policy{}, "", errors.New("negative limit")
+	}
+	if pol.Sandbox != "" && pol.Sandbox != "read-only" && pol.Sandbox != "workspace-write" {
+		return policy{}, "", errors.New("unsupported sandbox")
+	}
+	if pol.Approval != "" && pol.Approval != "on-request" && pol.Approval != "untrusted" {
+		return policy{}, "", errors.New("unsupported approval setting")
+	}
+	b, e := readFactoryFile(r.Root, "workflows/"+name+".md", manual)
+	if e != nil {
+		return policy{}, "", e
+	}
+
+	if !utf8.Valid(b) || strings.TrimSpace(string(b)) == "" || strings.ContainsRune(string(b), 0) {
+		return policy{}, "", fmt.Errorf("invalid or empty workflow %q", name)
+	}
+	return pol, string(b), nil
+}
+
+// Manual-only files are authorized by an explicit enqueue. Bind the selected
+// bytes to this job without changing the policy of every other job in the root.
+func (r route) manual(name string) (route, string, error) {
+	pol, text, e := r.loadWorkflow(name, policy{}, true)
+	if e != nil {
+		return r, "", e
+	}
+	r.Text = maps.Clone(r.Text)
+	r.Flows = maps.Clone(r.Flows)
+	r.Text[name] = text
+	r.Flows[name] = pol
+	return r, fmt.Sprintf("%x", sha256.Sum256([]byte(text))), nil
+}
+
+func (r route) forJob(j factoryJob) (route, error) {
+	if j.WorkflowHash == "" {
+		return r, nil
+	}
+	if j.Turn != "" {
+		// Reattach even if the operator has since edited the template.
+		r.Flows = maps.Clone(r.Flows)
+		r.Flows[j.Flow] = j.ManualPolicy
+		return r, nil
+	}
+	effective, hash, e := r.manual(j.Flow)
+	if e != nil {
+		return r, e
+	}
+	if hash != j.WorkflowHash {
+		return r, errors.New("workflow changed since enqueue; restore the reviewed file before resuming")
+	}
+	return effective, nil
+}
+
+func workflowNames(root string) ([]string, error) {
+	dir, e := model.Resolve(root, ".factory/workflows")
+	if e != nil {
+		return nil, e
+	}
+	entries, e := os.ReadDir(dir)
+	if e != nil {
+		return nil, e
+	}
+	var names []string
+	for _, entry := range entries {
+		name, ok := strings.CutSuffix(entry.Name(), ".md")
+		if !ok || !model.ValidID(name) {
+			continue
+		}
+		if _, _, err := (route{Root: root}).loadWorkflow(name, policy{}, true); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, nil
 }

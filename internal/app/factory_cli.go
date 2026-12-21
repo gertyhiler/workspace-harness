@@ -19,7 +19,8 @@ const factoryHelp = `wh factory · local pilot
   stop                              stop scheduler, leave live Codex turns attached
   status [--json]                   durable machine queue
   inspect KEY [--project ID]        read ticket state only
-  enqueue KEY --workflow triage|delivery [--project ID] [--fresh]
+  workflows [--cwd ROOT]            list Markdown workflow names
+  enqueue KEY --workflow NAME [--project ID] [--fresh]
   pause|resume|boost|cancel TASK    request scheduler action using full task key
   resume TASK --fresh               use replacement thread after manual inspection
   cleanup --dry-run|--apply          inspect or remove eligible merged checkouts
@@ -93,7 +94,7 @@ func factoryCLI(args []string) error {
 	defer q.Close()
 	ctx := context.Background()
 	switch cmd {
-	case "init", "preview":
+	case "init", "preview", "workflows":
 		cwd := opts["--cwd"]
 		if cwd == "" {
 			cwd = "."
@@ -101,6 +102,16 @@ func factoryCLI(args []string) error {
 		s, e := openSession(cwd)
 		if e != nil {
 			return e
+		}
+		if cmd == "workflows" {
+			names, err := workflowNames(s.Root)
+			if err != nil {
+				return err
+			}
+			for _, n := range names {
+				fmt.Println(n)
+			}
+			return nil
 		}
 		rr, e := factoryRoutes(s.Root)
 		if e != nil {

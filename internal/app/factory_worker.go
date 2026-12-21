@@ -31,7 +31,7 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 	j.Evidence = report(turn)
 	if j.Evidence == "" {
 		j.state("waiting_input", "inspect incomplete turn in codex agents")
-	} else if r.Tracker == "fixture" || j.Flow == "triage" && r.Tracker != "gitlab" {
+	} else if r.Tracker == "fixture" || j.Flow != "delivery" && (j.Flow != "triage" || r.Tracker != "gitlab") {
 		j.state("completed", "report in codex agents")
 	} else if j.Flow == "triage" {
 		j.DecisionTurn = turn.ID
@@ -89,6 +89,12 @@ func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
 }
 
 func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
+	r, e := r.forJob(j)
+	if e != nil {
+		j.state("waiting_input", e.Error())
+		q.save(j)
+		return nil
+	}
 	pol := r.Flows[j.Flow]
 	c, e := connectCodex(ctx)
 	if e != nil {
@@ -116,7 +122,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 			return e
 		}
 	}
-	if j.Branch == "" && j.Flow != "triage" {
+	if j.Branch == "" && j.Flow == "delivery" {
 		j.Branch = branchName(r, j, t)
 	}
 	if pol.Attempts > 0 && j.Attempts >= pol.Attempts {

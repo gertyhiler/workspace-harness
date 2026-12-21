@@ -42,6 +42,25 @@ wh factory cleanup --dry-run
 
 Choose one workflow per decision. Manual enqueue authorizes the workflow even without a matching label. Repeated enqueue returns the existing key. Resume explicitly after clearing blockers. Use `resume TASK --fresh` only after inspecting the old thread and any external effects. Pause and cancel request an interrupt through the running scheduler. Stop leaves live turns running and preserves their IDs for reconciliation on restart. Live questions and approvals retain capacity. Answer them in Codex. If a turn has already ended with a blocker, supply the missing context there and resume after the thread is idle.
 
+## Add a manual workflow
+
+In an initialized workspace, create a UTF-8 file in `.factory/workflows/`. The filename without `.md` is the workflow name. Use a lowercase ASCII letter first, then lowercase letters, digits or hyphens. For example, write the following line in `.factory/workflows/inspect-change.md`.
+
+```text
+Inspect {issue} using project rules. Report the affected modules and open questions.
+```
+
+```sh
+wh factory workflows
+wh factory enqueue DEMO-7 --workflow inspect-change
+```
+
+Use `--project ID` for ambiguous routes. Manual workflows need no YAML entry, restart or repeat initialization. Review the file before enqueueing. The scheduler pins its contents for the job. Editing it before dispatch pauses that job. Restore the reviewed content and resume to continue. Unrelated tasks keep their original policy.
+
+Custom workflows run from the verified project checkout. They inherit the project policy and receive the rendered Markdown as their prompt. Use `{issue}` for the Jira key or GitLab link. The agent follows project rules for locating existing worktrees and making changes. Only `delivery` provisions a new branch and worktree and verifies an MR. For custom workflows, completed means the Codex turn returned a report. It does not certify any external effect. Adding a file never schedules work on its own.
+
+To override limits, declare the name under `workflows` in YAML. To enable automatic dispatch, configure a GitLab trigger explicitly. Both changes require reviewing and initializing the configuration again. Keep files private, regular, nonempty and at most 128 KiB. Avoid symbolic links.
+
 ## GitLab triage
 
 Use `wh factory start --manual-only` to process queued work and its approved handoffs without polling other labels. Review the queue first. A regular start also polls for changes. The pilot inherits Codex sandbox and tool approval settings unless explicitly configured. Tool permissions are separate from business approval.

@@ -240,3 +240,79 @@ esac
 		t.Fatal(j, q.list())
 	}
 }
+
+func TestFactoryManualMarkdown(t *testing.T) {
+	r := testRoute(t)
+	root := r.Root
+	initial := r.digest()
+	q, e := openQueue()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	dir := filepath.Join(root, ".factory", "workflows")
+	path := filepath.Join(dir, "audit-log.md")
+	write(t, path, "Review {issue} with $audit")
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		if e = os.Chmod(dir, 0700); e != nil {
+			t.Fatal(e)
+		}
+		if e = os.Chmod(path, 0664); e != nil {
+			t.Fatal(e)
+		}
+	}
+	names, e := workflowNames(root)
+	if e != nil || len(names) != 3 || names[0] != "audit-log" {
+		t.Fatal(names, e)
+	}
+	if _, e = q.enqueue(r, "17", "audit-log", true); e == nil {
+		t.Fatal("unconfigured auto-dispatch")
+	}
+	if _, e = q.enqueue(r, "17", "audit-log", false); e != nil {
+		t.Fatal(e)
+	}
+	j := q.list()[0]
+	effective, e := r.forJob(j)
+	effective.Repository = "demo/web"
+	if e != nil || effective.Flows[j.Flow].Minutes != 180 || assignment(j, effective) != "Review https://example.org/demo/web/-/issues/17 with $audit" {
+		t.Fatal(e, effective)
+	}
+	if r.digest() != initial || r.Text[j.Flow] != "" {
+		t.Fatal("modified active policy")
+	}
+	routes, e := factoryRoutes(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, other := range routes {
+		if other.ID == r.ID && other.digest() != initial {
+			t.Fatal("invalidated trust")
+		}
+	}
+	write(t, path, "changed")
+	if _, e = r.forJob(j); e == nil {
+		t.Fatal("ran changed instructions")
+	}
+	j.Turn = "live"
+	if _, e = r.forJob(j); e != nil {
+		t.Fatal(e)
+	}
+	q.finish(context.Background(), effective, &j, codexTurn{Status: "completed", Items: []turnItem{{Type: "agentMessage", Text: "Report"}}})
+	if j.State != "completed" || j.MR != 0 || j.Evidence != "Report" {
+		t.Fatal(j)
+	}
+	write(t, path, "  \n")
+	for _, name := range []string{"audit-log", "../other", "missing", "hello.md"} {
+		if _, e = q.enqueue(r, "18", name, false); e == nil {
+			t.Fatal(name)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		if e = os.Symlink(path, filepath.Join(dir, "ref.md")); e != nil {
+			t.Fatal(e)
+		}
+		if _, e = q.enqueue(r, "18", "ref", false); e == nil {
+			t.Fatal("accepted symlink")
+		}
+	}
+}

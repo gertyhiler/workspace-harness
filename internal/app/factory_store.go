@@ -12,6 +12,8 @@ import (
 )
 
 type factoryJob struct {
+	WorkflowHash                                                                     string
+	ManualPolicy                                                                     policy
 	DecisionTurn                                                                     string
 	NoteID, BeforeNote                                                               int
 	Key, Route, Issue, Flow, State, Reason, Branch, Path, Thread, Turn, Base, Policy string
@@ -118,12 +120,20 @@ func (q queue) action(key, action string) error {
 	return nil
 }
 func (q queue) enqueue(r route, id, flow string, auto bool) (string, error) {
-	if r.Text[flow] == "" {
+	if auto && r.Text[flow] == "" {
 		return "", errors.New("unknown workflow")
 	}
 	key := r.Workspace + "/" + r.ID + "/" + id + "/" + flow
 	now := time.Now().Unix()
 	j := factoryJob{Key: key, Issue: id, Flow: flow, Auto: auto, Route: r.key(), Created: now, Policy: r.digest()}
+	if r.Text[flow] == "" {
+		effective, hash, e := r.manual(flow)
+		if e != nil {
+			return "", e
+		}
+		j.WorkflowHash = hash
+		j.ManualPolicy = effective.Flows[flow]
+	}
 	j.state("queued", "awaiting slot")
 	data, e := json.Marshal(j)
 	if e != nil {

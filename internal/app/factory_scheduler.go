@@ -289,7 +289,11 @@ func (q queue) serve(parent context.Context, rs routes, cap, seconds int) error 
 					j.account()
 					j.state("waiting_input", reason)
 				} else {
-					j.retry(rs[j.Route].Flows[j.Flow], reason)
+					pol := rs[j.Route].Flows[j.Flow]
+					if j.WorkflowHash != "" {
+						pol = j.ManualPolicy
+					}
+					j.retry(pol, reason)
 				}
 				q.save(j)
 			}
