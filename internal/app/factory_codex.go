@@ -213,6 +213,9 @@ func assignment(j factoryJob, r route) string {
 	if r.Tracker == "gitlab" {
 		ref = "https://" + r.Host + "/" + r.Repository + "/-/issues/" + j.Issue
 	}
+	if j.Event != nil {
+		return eventPrompt(j, r, ref)
+	}
 	return strings.TrimSpace(strings.NewReplacer("{issue}", ref, "{branch}", j.Branch, "{base}", j.Base, "{target}", r.Target, "{reviewer}", r.Reviewer, "{reason}", j.Reason).Replace(r.Text[j.Flow]))
 }
 

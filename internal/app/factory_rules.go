@@ -1,0 +1,180 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/gertyhiler/workspace-harness/internal/model"
+	"github.com/google/cel-go/cel"
+)
+
+type eventRule struct {
+	Event, When, JQL string
+	Enabled          *bool
+	Action           ruleAction
+}
+type ruleAction struct {
+	Command, Workflow, Prompt, Session, Busy, Reaction string
+	Allowed                                            []string
+	RequireApproval                                    bool `yaml:"require_approval"`
+}
+type actor struct {
+	ID       int
+	Username string
+}
+type activity struct {
+	ID                                            int
+	Kind, Body, Issue, URL, SHA, Decision, Status string
+	Author                                        actor
+	MR, Note                                      int
+	Diff                                          bool
+	Imported                                      bool
+}
+type eventRun struct {
+	Source                          activity
+	Rule, Prompt, Session, Reaction string
+	Interrupt, RequireApproval      bool
+}
+
+func (r *route) mergeRules(s scope) {
+	if s.Owner.ID != 0 {
+		r.Owner = s.Owner
+	}
+	if s.Trusted != nil {
+		r.Trusted = s.Trusted
+	}
+	if r.Rules == nil && len(s.Rules) > 0 {
+		r.Rules = map[string]eventRule{}
+	}
+	for name, rule := range s.Rules {
+		r.Rules[name] = rule
+	}
+}
+func compileRule(rule eventRule) (cel.Program, error) {
+	env, e := cel.NewEnv(cel.Variable("event", cel.DynType), cel.Variable("owner", cel.DynType), cel.Variable("trusted_reviewers", cel.ListType(cel.IntType)))
+	if e != nil {
+		return nil, e
+	}
+	ast, issues := env.Compile(rule.When)
+	if issues.Err() != nil {
+		return nil, issues.Err()
+	}
+	if ast.OutputType() != cel.BoolType {
+		return nil, errors.New("when must return bool")
+	}
+	return env.Program(ast, cel.CostLimit(10000))
+}
+func (r *route) prepareRules() error {
+	for name, v := range r.Rules {
+		if v.Enabled != nil && !*v.Enabled {
+			delete(r.Rules, name)
+			continue
+		}
+		if !model.ValidID(name) || r.Owner.ID <= 0 || r.Owner.Username == "" {
+			return errors.New("expected a named rule and pinned owner")
+		}
+		if !slices.Contains([]string{"gitlab.issue.comment.created", "gitlab.mr.comment.created", "gitlab.mr.review.submitted", "gitlab.mr.approved", "gitlab.issue.opened", "jira.entered"}, v.Event) {
+			return fmt.Errorf("unsupported event %q", v.Event)
+		}
+		if v.Event == "jira.entered" && (v.JQL == "" || r.Tracker != "jira") {
+			return errors.New("jira.entered requires a Jira route and JQL")
+		}
+		if _, e := compileRule(v); e != nil {
+			return fmt.Errorf("rule %s: %w", name, e)
+		}
+		a := v.Action
+		if a.Reaction != "" && a.Reaction != "eyes" || !slices.Contains([]string{"", "implementer", "new"}, a.Session) || !slices.Contains([]string{"", "queue", "interrupt"}, a.Busy) {
+			return fmt.Errorf("invalid action for %s", name)
+		}
+		count := 0
+		for _, s := range []string{a.Prompt, a.Command, a.Workflow} {
+			if s != "" {
+				count++
+			}
+		}
+		if count > 1 || count == 0 && a.Busy != "interrupt" {
+			return fmt.Errorf("expected a single action for %s", name)
+		}
+		if a.Command != "" {
+			re, e := regexp.Compile(a.Command)
+			if e != nil || re.NumSubexp() != 1 || !strings.HasPrefix(a.Command, "^") {
+				return fmt.Errorf("expected anchored command with one capture for %s", name)
+			}
+		}
+		if a.Workflow != "" && r.Text[a.Workflow] == "" {
+			return fmt.Errorf("unknown workflow %s", a.Workflow)
+		}
+	}
+	return nil
+}
+
+var mentionRE = regexp.MustCompile(`@[a-zA-Z0-9_.-]+`)
+
+func (r route) matches(rule eventRule, a activity) (bool, error) {
+	if rule.Event != a.Kind || a.Imported {
+		return false, nil
+	}
+	// Run expressions only inside the locally authorized actor boundary.
+	if a.Kind != "jira.entered" && a.Author.ID != r.Owner.ID && !slices.Contains(r.Trusted, a.Author.ID) {
+		return false, nil
+	}
+	var mentions = []string{}
+	for _, m := range mentionRE.FindAllString(a.Body, -1) {
+		mentions = append(mentions, strings.TrimRight(m[1:], "."))
+	}
+	who := func(v actor) obj { return obj{"id": v.ID, "username": v.Username} }
+	p, e := compileRule(rule)
+	if e != nil {
+		return false, e
+	}
+	result, _, e := p.Eval(obj{"event": obj{"author": who(a.Author), "body": a.Body, "mentions": mentions, "issue": a.Issue, "mr": a.MR, "sha": a.SHA, "decision": a.Decision, "status": a.Status, "diff": a.Diff}, "owner": who(r.Owner), "trusted_reviewers": r.Trusted})
+	if e != nil {
+		return false, e
+	}
+	return result.Value() == true, nil
+}
+
+func (r route) selectAction(a activity) (*eventRun, string, error) {
+	var run *eventRun
+	flow := ""
+	for name, rule := range r.Rules {
+		ok, e := r.matches(rule, a)
+		if e != nil {
+			return nil, "", e
+		}
+		if !ok {
+			continue
+		}
+		if run != nil {
+			return nil, "", errors.New("multiple matching event rules")
+		}
+		act := rule.Action
+		run = &eventRun{Source: a, Rule: name, Session: act.Session, Reaction: act.Reaction, Interrupt: act.Busy == "interrupt", RequireApproval: act.RequireApproval, Prompt: act.Prompt}
+		flow = act.Workflow
+		if act.Command != "" {
+			if a.Author.ID != r.Owner.ID || a.Author.Username != r.Owner.Username {
+				return nil, "", errors.New("commands require owner identity")
+			}
+			parts := regexp.MustCompile(act.Command).FindStringSubmatch(a.Body)
+			if len(parts) != 2 {
+				return nil, "", nil
+			}
+			cmd := strings.TrimSpace(parts[1])
+			if strings.HasPrefix(cmd, "$") {
+				flow = strings.TrimPrefix(strings.Fields(cmd)[0], "$")
+				if !model.ValidID(flow) || !slices.Contains(act.Allowed, flow) || r.Text[flow] == "" {
+					return nil, "", errors.New("command workflow unavailable or not allowed")
+				}
+				cmd = strings.TrimSpace(strings.TrimPrefix(cmd, "$"+flow))
+			}
+			run.Prompt = cmd
+		}
+		if flow == "" && run.Prompt == "" && !run.Interrupt {
+			return nil, "", errors.New("empty event command")
+		}
+	}
+	return run, flow, nil
+}

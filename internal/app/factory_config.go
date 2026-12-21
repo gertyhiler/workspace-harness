@@ -15,7 +15,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const pilotVersion = "0.12.0-factory.4"
+const pilotVersion = "0.12.0-factory.5"
 
 type trigger struct {
 	Label    string
@@ -32,6 +32,9 @@ type policy struct {
 	Attempts int `yaml:"max_attempts"`
 }
 type scope struct {
+	Owner      actor
+	Trusted    []int `yaml:"trusted_reviewers"`
+	Rules      map[string]eventRule
 	policy     `yaml:",inline"`
 	Base       string `yaml:"worktree_base"`
 	Max        int    `yaml:"max_agents"`
@@ -85,6 +88,7 @@ func (p *policy) apply(q policy) {
 	}
 }
 func (r *route) overlay(s scope, level string) {
+	r.mergeRules(s)
 	r.policy.apply(s.policy)
 	if s.Base != "" {
 		r.Base = s.Base
@@ -228,6 +232,9 @@ func factoryRoutes(root string) ([]route, error) {
 		}
 		if r.Tracker == "jira" && r.Prefix == "" {
 			return nil, errors.New("jira requires prefix")
+		}
+		if err := r.prepareRules(); err != nil {
+			return nil, err
 		}
 		out = append(out, r)
 	}

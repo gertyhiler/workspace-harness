@@ -24,6 +24,8 @@ const factoryHelp = `wh factory · local pilot
   pause|resume|boost|cancel TASK    request scheduler action using full task key
   resume TASK --fresh               use replacement thread after manual inspection
   cleanup --dry-run|--apply          inspect or remove eligible merged checkouts
+  service install|remove|status
+  explain --project ID --mr IID --comment TEXT  read-only event preview
   version`
 
 func (q queue) discover() routes {
@@ -64,12 +66,15 @@ func factoryCLI(args []string) error {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return errors.New("Factory pilot supports macOS and Linux")
 	}
+	if cmd == "service" && len(args) == 2 {
+		return factoryService(args[1])
+	}
 	opts := map[string]string{}
 	var pos []string
 	for i := 1; i < len(args); i++ {
 		k := args[i]
 		switch k {
-		case "--workflow", "--project", "--max-agents", "--poll", "--cwd":
+		case "--mr", "--comment", "--workflow", "--project", "--max-agents", "--poll", "--cwd":
 			i++
 			if i >= len(args) {
 				return fmt.Errorf("missing %s", k)
@@ -142,6 +147,9 @@ func factoryCLI(args []string) error {
 			if e = q.observe(r, m, cmd); e != nil {
 				return e
 			}
+			if e = q.events(ctx, r, cmd); e != nil {
+				return e
+			}
 			if cmd == "init" {
 				q.set("trust:"+r.key(), r.digest())
 			}
@@ -169,6 +177,33 @@ func factoryCLI(args []string) error {
 		return errors.New("no initialized Factory config")
 	}
 	switch cmd {
+	case "explain":
+		n, err := strconv.Atoi(opts["--mr"])
+		if err != nil || n < 1 {
+			return errors.New("expected MR IID")
+		}
+		var hits []route
+		for _, r := range rs {
+			if r.ID == opts["--project"] {
+				hits = append(hits, r)
+			}
+		}
+		if len(hits) != 1 {
+			return errors.New("expected one project")
+		}
+		r := hits[0]
+		if err = r.identity(ctx); err != nil {
+			return err
+		}
+		a := activity{Author: r.Owner, Kind: "gitlab.mr.comment.created", MR: n, Body: opts["--comment"]}
+		run, _, err := r.selectAction(a)
+		if err != nil {
+			return err
+		}
+		if run == nil {
+			return errors.New("no matching rule")
+		}
+		return q.consume(ctx, r, a, true)
 	case "start":
 		cap, secs := 4, 60
 		if s := opts["--max-agents"]; s != "" {

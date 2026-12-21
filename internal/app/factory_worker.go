@@ -31,7 +31,7 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 	j.Evidence = report(turn)
 	if j.Evidence == "" {
 		j.state("waiting_input", "inspect incomplete turn in codex agents")
-	} else if r.Tracker == "fixture" || j.Flow != "delivery" && (j.Flow != "triage" || r.Tracker != "gitlab") {
+	} else if j.Event != nil || r.Tracker == "fixture" || j.Flow != "delivery" && (j.Flow != "triage" || r.Tracker != "gitlab") {
 		j.state("completed", "report in codex agents")
 	} else if j.Flow == "triage" {
 		j.DecisionTurn = turn.ID
@@ -103,6 +103,9 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	defer c.Close()
 	if j.Thread != "" && j.State == "running" {
 		return q.recoverTurn(ctx, c, r, &j)
+	}
+	if j.Event != nil {
+		return q.eventWorker(ctx, c, r, j, pol)
 	}
 	t, e := r.ticket(ctx, j.Issue)
 	if e != nil {

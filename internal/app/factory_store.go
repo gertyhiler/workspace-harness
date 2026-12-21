@@ -12,6 +12,7 @@ import (
 )
 
 type factoryJob struct {
+	Event                                                                            *eventRun
 	WorkflowHash                                                                     string
 	ManualPolicy                                                                     policy
 	DecisionTurn                                                                     string

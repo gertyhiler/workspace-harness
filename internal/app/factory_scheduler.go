@@ -85,7 +85,19 @@ func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64,
 
 func (q queue) poll(ctx context.Context, rs routes) {
 	for _, r := range rs {
-		if len(r.Triggers) == 0 || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		if len(r.Rules) > 0 {
+			e := q.events(ctx, r, "poll")
+			if e != nil {
+				q.set("events-error:"+r.key(), e.Error())
+			} else {
+				q.set("events-error:"+r.key(), "")
+				q.set("last-events:"+r.key(), time.Now().UTC().Format(time.RFC3339))
+			}
+		}
+		if len(r.Triggers) == 0 {
 			continue
 		}
 		m, e := r.scan(ctx)
@@ -309,6 +321,11 @@ func (q queue) status(rs routes, asJSON bool) {
 	js := q.list()
 	warnings := []string{}
 	for _, r := range rs {
+		for _, prefix := range []string{"events-error:", "rejected:"} {
+			if s := q.get(prefix + r.key()); s != "" {
+				warnings = append(warnings, r.ID+" "+s)
+			}
+		}
 		if s := q.get("error:" + r.key()); s != "" {
 			warnings = append(warnings, r.ID+" "+s)
 		}
@@ -320,7 +337,13 @@ func (q queue) status(rs routes, asJSON bool) {
 	}
 	sort.Strings(warnings)
 	if asJSON {
-		fmt.Println(ticketData(obj{"running": q.active(), "jobs": js, "warnings": warnings}))
+		sources := map[string]any{}
+		for _, r := range rs {
+			if len(r.Rules) > 0 {
+				sources[r.Workspace+"/"+r.ID] = obj{"cursor": q.get("events:" + r.key()), "checked": q.get("last-events:" + r.key())}
+			}
+		}
+		fmt.Println(ticketData(obj{"running": q.active(), "jobs": js, "warnings": warnings, "sources": sources}))
 		return
 	}
 	fmt.Printf("Factory %s · running=%v · tasks=%d\n", pilotVersion, q.active(), len(js))

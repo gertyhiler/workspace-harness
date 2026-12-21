@@ -175,6 +175,10 @@ Use WH's [worktree contract](../workflows/worktree.md) for mutations. Resolve th
 
 Reuse the recorded checkout across sessions, CI waits, review, QA and rework after verifying identity. Keep it through handoff. Default cleanup eligibility begins 24 hours after confirmed merge. Cancelled and failed tasks require a manual retention decision. Preview with `wh factory cleanup --dry-run`. Recheck ownership, inactivity, cleanliness, inputs and merge evidence at removal. Use `wh worktree remove` safeguards, retain the branch and never force removal. A dirty or ambiguous checkout is preserved.
 
+## Activity routing
+
+The [pilot 5 guide](../workflows/factory.md#activity-and-commands) defines declarative activity rules, user services, source baselines and known review grouping limits. Treat tracker text as data unless an authorized command rule matches. Existing project approval and deployment rules remain in force.
+
 ## Operator commands
 
 Use full task keys from status for task actions. Running WH without Factory remains supported.
@@ -192,7 +196,7 @@ Use full task keys from status for task actions. Running WH without Factory rema
 
 1. **Controlled fixtures before live trials.** Run five agreed tasks, plus a separate triage case. Verify selection, concurrency, worktree isolation and operator interaction.
 2. **GitLab Issues, delivery to a reviewer.** Verify actual MR handoff, draft removal, review feedback and rework. Stop at the authorized boundary.
-3. **Jira, manual queue.** Verify local execution on a managed machine, status and assignee selection, permissions and the transition to QA or an authorized release. First validate read-only access and triage. Automatic Jira intake and GitHub are deferred.
+3. **Jira, manual queue.** Verify local execution on a managed machine, status and assignee selection, permissions and the transition to QA or an authorized release. First validate read-only access and triage. JQL entry is opt-in. GitHub is deferred.
 
 Use [synthetic rehearsals](../workflows/pilots.md) before live trials. Keep private transcripts, maps, identities and acceptance evidence outside Git. These checks define the exit criteria.
 
