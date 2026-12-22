@@ -29,16 +29,19 @@ const factoryHelp = `wh factory · local pilot
   version`
 
 func (q queue) discover() routes {
+	return q.discoverFor(factorySettingsFile())
+}
+func (q queue) discoverFor(file string) routes {
 	rs := routes{}
 	for _, item := range workspaces(".").Items {
 		if item["status"] != "ok" {
 			continue
 		}
 		root := item["root"].(string)
-		if !exists(filepath.Join(root, ".factory", factorySettingsFile())) {
+		if !exists(filepath.Join(root, ".factory", file)) {
 			continue
 		}
-		rr, e := factoryRoutes(root)
+		rr, e := factoryRoutesFor(root, file)
 		if e != nil {
 			fmt.Fprintln(os.Stderr, root, e)
 			continue

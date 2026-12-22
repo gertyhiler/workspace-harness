@@ -210,14 +210,13 @@ Use owner-only files. Replace the example IDs using the project and field listin
 host: github.com
 worktree_base: main
 max_attempts: 6
-approval: on-request
 triggers:
   triage: {label: Triage, workflow: triage}
   implement: {label: Implement, workflow: implement}
   review: {label: Review, workflow: review}
 workflows:
   triage: {sandbox: read-only}
-  implement: {sandbox: workspace-write}
+  implement: {}
   review: {sandbox: read-only}
 projects:
   catalog:
@@ -240,3 +239,9 @@ Open issues must match the repository. Drafts route by area. PR cards support Re
 The 0.14 pilot registers a compiled worker in [WH daemon](daemon.md). Add `{"kind":"factory","slots":2,"poll":30}` to units. Stop the standalone scheduler and disable its login service before starting the daemon. Do not reset existing baselines. The worker reopens the original SQLite queue, checks policy fingerprints and competes for the same scheduler lock. CLI status and task commands keep using that database. A stopped worker requires a daemon restart to start again.
 
 Use `wh daemon status --json` for process health and `wh factory status --json` for task states and source warnings. On shutdown, live turns stay with the shared Codex runtime. Inspect uncertain work before resuming. Keep repository publication authority explicit in the approved workflow. Leave tool sandbox and approval overrides unset where the operator has configured a trusted autonomous implementation environment. Read-only tasks may still require a restricted sandbox.
+
+### GitHub queue under one daemon
+
+Use the default WH home with a separate `{"kind":"factory-github","slots":2,"poll":30}` unit. Run CLI commands with `WH_FACTORY_PROFILE=github`. The unit only reads `.factory/github.yaml` and locks its own `factory-github` state directory. Leave Implement settings empty to inherit trusted Codex defaults. Verify network, Git and approval settings before dispatch. Keep Triage and Review read-only.
+
+To migrate from an isolated WH_HOME stop the previous scheduler, back up its database and transfer it offline to the new, empty queue directory. Verify the same repository pins in the default home. Compare task states before starting. Review policy changes before initializing a new baseline. Never replay old events automatically.

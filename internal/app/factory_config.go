@@ -15,7 +15,6 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-
 const pilotVersion = Version + "-factory.9"
 
 type trigger struct {
@@ -143,6 +142,9 @@ func factorySettingsFile() string {
 }
 
 func factoryRoutes(root string) ([]route, error) {
+	return factoryRoutesFor(root, factorySettingsFile())
+}
+func factoryRoutesFor(root, file string) ([]route, error) {
 	s, err := openSession(root)
 	if err != nil {
 		return nil, err
@@ -150,7 +152,7 @@ func factoryRoutes(root string) ([]route, error) {
 	if !same(root, s.Root) {
 		return nil, errors.New("workspace binding changed")
 	}
-	raw, err := readFactoryFile(root, factorySettingsFile(), false)
+	raw, err := readFactoryFile(root, file, false)
 	if err != nil {
 		return nil, err
 	}

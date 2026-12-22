@@ -52,3 +52,18 @@ func TestFactoryDaemon(t *testing.T) {
 		t.Fatal("stale queue heartbeat")
 	}
 }
+
+func TestDaemonQueueIsolation(t *testing.T) {
+	t.Setenv("WH_HOME", "")
+	t.Setenv("WH_FACTORY_PROFILE", "github")
+	if factoryDir() == queueDir("config.yaml") {
+		t.Fatal("queue collision")
+	}
+	if _, err := (daemonUnit{Kind: "factory-github", Slots: 2, Poll: 30}).task(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WH_HOME", t.TempDir())
+	if _, err := (daemonUnit{Kind: "factory-github", Slots: 2, Poll: 30}).task(); err == nil {
+		t.Fatal("ambiguous home")
+	}
+}
