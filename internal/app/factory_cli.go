@@ -13,35 +13,32 @@ import (
 )
 
 const factoryHelp = `wh factory · local pilot
+  plan [--cwd ROOT]                 inspect resolved source settings and policy fingerprints
   init [--cwd ROOT]                 trust reviewed workspace config and baseline labels
   preview [--cwd ROOT]              read matching labels without scheduling
   start [--manual-only] [--max-agents N] [--poll SECONDS]   foreground scheduler for initialized roots
   stop                              stop scheduler, leave live Codex turns attached
-  status [--json]                   durable machine queue
+  status [--json] [--workspace ID] [--group ID] [--project ID]                   durable machine queue
   inspect KEY [--project ID]        read ticket state only
   workflows [--cwd ROOT]            list Markdown workflow names
   enqueue KEY --workflow NAME [--project ID] [--fresh] [--model ID] [--effort LEVEL] [--mr IID --sha SHA]
   pause|resume|boost|cancel TASK    request scheduler action using full task key
   resume TASK --fresh               use replacement thread after manual inspection
   cleanup --dry-run|--apply          inspect or remove eligible merged checkouts
-  service install|remove|status
   explain --project ID (--mr IID | --issue IID) --comment TEXT [--author-id N]  read-only event preview
   version`
 
 func (q queue) discover() routes {
-	return q.discoverFor(factorySettingsFile())
-}
-func (q queue) discoverFor(file string) routes {
 	rs := routes{}
 	for _, item := range workspaces(".").Items {
 		if item["status"] != "ok" {
 			continue
 		}
 		root := item["root"].(string)
-		if !exists(filepath.Join(root, ".factory", file)) {
+		if !exists(filepath.Join(root, ".factory", "config.yaml")) {
 			continue
 		}
-		rr, e := factoryRoutesFor(root, file)
+		rr, e := factoryRoutes(root)
 		if e != nil {
 			fmt.Fprintln(os.Stderr, root, e)
 			continue
@@ -56,10 +53,10 @@ func (q queue) discoverFor(file string) routes {
 	}
 	areas := map[string]bool{}
 	for _, r := range rs {
-		if r.Tracker == "github" && !r.validBoard(areas) {
+		if r.Board != nil && !r.validBoard(areas) {
 			fmt.Fprintln(os.Stderr, "Conflicting GitHub board routes, disabling GitHub dispatch")
 			for key, x := range rs {
-				if x.Tracker == "github" {
+				if x.Board != nil {
 					delete(rs, key)
 				}
 			}
@@ -81,15 +78,12 @@ func factoryCLI(args []string) error {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return errors.New("Factory pilot supports macOS and Linux")
 	}
-	if cmd == "service" && len(args) == 2 {
-		return factoryService(args[1])
-	}
 	opts := map[string]string{}
 	var pos []string
 	for i := 1; i < len(args); i++ {
 		k := args[i]
 		switch k {
-		case "--author-id", "--issue", "--model", "--effort", "--sha", "--mr", "--comment", "--workflow", "--project", "--max-agents", "--poll", "--cwd":
+		case "--workspace", "--group", "--author-id", "--issue", "--model", "--effort", "--sha", "--mr", "--comment", "--workflow", "--project", "--max-agents", "--poll", "--cwd":
 			i++
 			if i >= len(args) || strings.HasPrefix(args[i], "--") {
 				return fmt.Errorf("missing %s", k)
@@ -110,6 +104,9 @@ func factoryCLI(args []string) error {
 	if cmd != "explain" && (opts["--issue"] != "" || opts["--author-id"] != "") {
 		return errors.New("--issue and --author-id require explain")
 	}
+	if cmd != "status" && (opts["--workspace"] != "" || opts["--group"] != "") {
+		return errors.New("workspace/group filters require status")
+	}
 	choice, err := parseSelection(cmd, opts)
 	if err != nil {
 		return err
@@ -124,7 +121,7 @@ func factoryCLI(args []string) error {
 	defer q.Close()
 	ctx := context.Background()
 	switch cmd {
-	case "init", "preview", "workflows":
+	case "init", "preview", "workflows", "plan":
 		cwd := opts["--cwd"]
 		if cwd == "" {
 			cwd = "."
@@ -150,6 +147,14 @@ func factoryCLI(args []string) error {
 		if len(rr) == 0 {
 			return errors.New("no configured projects")
 		}
+		if cmd == "plan" {
+			var plans []obj
+			for _, r := range rr {
+				plans = append(plans, obj{"id": r.ID, "workspace": r.Workspace, "policy": r.digest(), "sources": r.Sources, "trusted": r.digest() == q.get("trust:"+r.key())})
+			}
+			fmt.Println(ticketData(plans))
+			return nil
+		}
 		if cmd == "init" {
 			unlock, e := inputLock(factoryDir(), "scheduler")
 			if e != nil {
@@ -165,14 +170,7 @@ func factoryCLI(args []string) error {
 				}
 				fmt.Println("worktree preview", path)
 			}
-			m, e := r.scan(ctx)
-			if e != nil {
-				return e
-			}
-			if e = q.observe(r, m, cmd); e != nil {
-				return e
-			}
-			if e = q.events(ctx, r, cmd); e != nil {
+			if e := q.baseline(ctx, r, cmd); e != nil {
 				return e
 			}
 			if cmd == "init" {
@@ -195,7 +193,13 @@ func factoryCLI(args []string) error {
 	}
 	rs := q.discover()
 	if cmd == "status" {
-		q.status(rs, opts["--json"] != "")
+		filter := opts["--workspace"] != "" || opts["--group"] != "" || opts["--project"] != ""
+		for k, r := range rs {
+			if !r.matchScope(opts) {
+				delete(rs, k)
+			}
+		}
+		q.statusScope(rs, opts["--json"] != "", filter)
 		return nil
 	}
 	if len(rs) == 0 {

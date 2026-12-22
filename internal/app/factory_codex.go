@@ -210,6 +210,9 @@ func report(turn codexTurn) string {
 
 func assignment(j factoryJob, r route) string {
 	ref := j.Issue
+	if r.Tracker == "github" && r.Board == nil {
+		ref = "https://" + r.Host + "/" + r.Repository + "/issues/" + j.Issue
+	}
 	if r.Tracker == "gitlab" {
 		ref = "https://" + r.Host + "/" + r.Repository + "/-/issues/" + j.Issue
 	}

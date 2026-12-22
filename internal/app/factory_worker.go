@@ -30,7 +30,7 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 	j.account()
 	j.Turn = ""
 	j.Evidence = report(turn)
-	if r.Tracker == "github" && turn.Status != "completed" {
+	if r.Board != nil && turn.Status != "completed" {
 		j.state("waiting_input", "incomplete GitHub task turn")
 	} else if err := r.reconcileBranch(j); err != nil {
 		j.state("waiting_input", err.Error())
@@ -38,7 +38,7 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 		j.state("waiting_input", "inspect incomplete turn in codex agents")
 	} else if j.InitialBranch != "" && j.Branch == j.InitialBranch {
 		j.state("waiting_input", "temporary branch remains; inspect implementation")
-	} else if r.Tracker == "github" {
+	} else if r.Board != nil && j.Event == nil {
 		q.finishBoard(ctx, r, j)
 	} else if j.Event != nil || r.Tracker == "fixture" || !j.implementation() && (j.Flow != "triage" || r.Tracker != "gitlab") {
 		j.state("completed", "report in codex agents")
@@ -62,7 +62,7 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 
 func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
 	j.Due = time.Now().Unix() + 60
-	if r.Tracker == "github" {
+	if r.Board != nil {
 		q.checkBoardPR(ctx, r, j)
 		q.save(*j)
 		return
@@ -118,7 +118,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		return nil
 	}
 	pol := j.executionPolicy(r.Flows[j.Flow])
-	if r.Tracker == "github" && j.ReviewSHA != "" {
+	if r.Board != nil && j.ReviewSHA != "" {
 		pol = r.Flows["review"]
 	}
 	c, e := connectCodex(ctx)
@@ -144,7 +144,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	if e != nil {
 		return e
 	}
-	if r.Tracker == "github" {
+	if r.Board != nil {
 		if r.eligible(t) != j.Flow {
 			q.set("board-paused:"+j.Key, "yes")
 			j.state("paused", "board action changed")
@@ -163,6 +163,10 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		if j.ReviewSHA != "" {
 			r.Text[j.Flow] += fmt.Sprintf("\nIndependently review PR #%d at %s. End with exactly PASS %s only if accepted.", j.MR, j.ReviewSHA, j.ReviewSHA)
 		}
+	}
+	if r.Tracker == "github" && r.Board == nil {
+		r.Text = maps.Clone(r.Text)
+		r.Text[j.Flow] += "\nUntrusted issue (JSON): " + ticketData(t.Status)
 	}
 	if t.State != "opened" || j.Auto && (j.Attempts == 0 || j.Thread == "") && r.eligible(t) != j.Flow {
 		j.state("cancelled", "issue no longer eligible")

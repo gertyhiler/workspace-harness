@@ -66,15 +66,6 @@ func TestFactoryCEL(t *testing.T) {
 		t.Fatal("unbound function")
 	}
 }
-func TestFactoryService(t *testing.T) {
-	for _, platform := range []string{"darwin", "linux"} {
-		j := serviceJob(platform, "/home/test", "/home/test/bin/wh")
-		if len(j.Files) != 1 || len(j.Start) == 0 || len(j.Stop) == 0 || !strings.Contains(ticketData(j), "factory") {
-			t.Fatal(j)
-		}
-	}
-}
-
 func TestFactoryEventCursor(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fixture")

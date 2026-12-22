@@ -115,7 +115,7 @@ func (r route) boardItems(ctx context.Context) (map[string]boardItem, map[string
 	return items, m, nil
 }
 func (i boardItem) ticket() ticket {
-	return ticket{Key: i.ID, State: "opened", Labels: []string{i.Factory.Name}, Title: ticketData(i.Content)}
+	return ticket{Key: i.ID, State: "opened", Status: i.Status.Name, Labels: []string{i.Factory.Name}, Title: ticketData(i.Content)}
 }
 func (r route) boardTicket(ctx context.Context, id string) (ticket, error) {
 	items, _, e := r.boardItems(ctx)

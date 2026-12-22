@@ -42,13 +42,7 @@ func (j factoryJob) slot() bool {
 
 type queue struct{ *sql.DB }
 
-func factoryDir() string { return queueDir(factorySettingsFile()) }
-func queueDir(file string) string {
-	if file == "github.yaml" {
-		return filepath.Join(location("state"), "factory-github")
-	}
-	return filepath.Join(location("state"), "factory")
-}
+func factoryDir() string { return filepath.Join(location("state"), "factory") }
 func openQueue() (queue, error) {
 	return openQueueAt(factoryDir())
 }

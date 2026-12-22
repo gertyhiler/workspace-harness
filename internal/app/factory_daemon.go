@@ -3,20 +3,12 @@ package app
 import (
 	"context"
 	"errors"
-	"os"
 )
 
 // Use the same queue and ownership lock as the foreground scheduler.
 // Only initialized routes whose current policy matches local trust may run.
 func init() {
-	for kind, file := range map[string]string{"factory": "config.yaml", "factory-github": "github.yaml"} {
-		daemonExtensions[kind] = func(u daemonUnit) (daemonWorker, error) {
-			if os.Getenv("WH_HOME") != "" && file == "github.yaml" {
-				return nil, errors.New("GitHub daemon requires default WH home")
-			}
-			return factoryWorker(u, queueDir(file), func(q queue) routes { return q.discoverFor(file) }), nil
-		}
-	}
+	daemonExtensions["factory"] = func(u daemonUnit) (daemonWorker, error) { return factoryWorker(u, factoryDir(), queue.discover), nil }
 }
 func factoryWorker(u daemonUnit, dir string, discover func(queue) routes) daemonWorker {
 	return func(ctx context.Context) (err error) {

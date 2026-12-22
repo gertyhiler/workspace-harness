@@ -53,30 +53,11 @@ func TestFactoryDaemon(t *testing.T) {
 	}
 }
 
-func TestDaemonQueueIsolation(t *testing.T) {
-	t.Setenv("WH_HOME", "")
-	t.Setenv("WH_FACTORY_PROFILE", "github")
-	if factoryDir() == queueDir("config.yaml") {
-		t.Fatal("queue collision")
-	}
-	if _, err := (daemonUnit{Kind: "factory-github", Slots: 2, Poll: 30}).task(); err != nil {
-		t.Fatal(err)
-	}
-	for _, home := range []string{"./test", t.TempDir()} {
-		t.Setenv("WH_HOME", home)
-		if factoryDir() == queueDir("config.yaml") {
-			t.Fatal("cross-profile access")
-		}
-		if factoryService("status") == nil {
-			t.Fatal("shared service accepted")
-		}
-	}
-	t.Setenv("WH_HOME", t.TempDir())
-	if _, err := (daemonUnit{Kind: "factory-github", Slots: 2, Poll: 30}).task(); err == nil {
-		t.Fatal("ambiguous home")
+func TestNoProfileUnits(t *testing.T) {
+	if _, err := (daemonUnit{Kind: "factory-github", Slots: 1, Poll: 30}).task(); err == nil {
+		t.Fatal("second scheduler accepted")
 	}
 }
-
 func TestFactoryFailureContained(t *testing.T) {
 	if runFactoryTask(func() error { panic("sensitive") }) != errFactoryFailure {
 		t.Fatal("task failure not contained")

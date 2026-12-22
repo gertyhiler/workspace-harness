@@ -50,6 +50,9 @@ esac`)
 	issue := func(label string) {
 		write(t, filepath.Join(bin, "issue"), fmt.Sprintf(`{"iid":5,"state":"opened","labels":[%q]}`, label))
 	}
+	rule := r.Rules["review"]
+	rule.Action.RequireOwnerMR = true
+	r.Rules["review"] = rule
 	issue("ready-for-agent")
 	triage := factoryJob{Key: "triage", Route: r.key(), Issue: "5", Flow: "triage", BeforeNote: 1, State: "waiting_input", DecisionTurn: "t"}
 	q.save(triage)
@@ -109,9 +112,6 @@ esac`)
 	if j.State != "completed" {
 		t.Fatal(j)
 	}
-	rule := r.Rules["review"]
-	rule.Action.RequireOwnerMR = true
-	r.Rules["review"] = rule
 	a := activity{Kind: "gitlab.mr.comment.created", Body: "@owner changes required", Author: actor{8, "reviewer"}, MR: 1, ID: 10}
 	setMR("success", 99)
 	if q.consume(ctx, r, a, false) == nil {
