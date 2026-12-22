@@ -53,18 +53,34 @@ trust_level = "trusted"
         cfg.write_text(json.dumps({"provider": {"probe": {"npm": "@ai-sdk/openai-compatible",
             "name": "Probe", "options": {"baseURL": url, "apiKey": "test"},
             "models": {"test": {"name": "Test"}}}}}))
-        args = ["opencode", "--standalone","--print-logs","--log-level","debug", "run", "-m", "probe/test", "ping"]
+        version = subprocess.check_output(["opencode", "--version"], cwd=cwd, env=env, text=True).strip()
+        flags = [] if version.startswith("1.") else ["--standalone"]
+        args = ["opencode", *flags, "--print-logs"]
+        loaded = subprocess.run([*args, "agent", "list"], cwd=cwd, env=env, capture_output=True, timeout=30)
+        check_load(loaded)
+        loaded.check_returncode()
+        args += ["run", "-m", "probe/test", "ping"]
+    probe(args, cwd, env, 1)
+    if client == "opencode":
+        outside = tmp / "unrelated"
+        outside.mkdir()
+        probe(args, outside, env, 0)
+
+
+def check_load(proc):
+    if b"failed to load plugin" in (proc.stderr + proc.stdout).lower():
+        raise SystemExit(f"plugin load failed (exit {proc.returncode})")
+
+
+def probe(args, cwd, env, expected):
     bodies.clear()
-    try:
-        proc = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=25)
-        diagnostic = (proc.stderr + proc.stdout).decode(errors="replace")
-    except subprocess.TimeoutExpired:
-        diagnostic = "timeout"
+    # The model stub deliberately rejects requests. Only agent list must exit zero.
+    proc = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=30)
+    check_load(proc)
     counts = [b.count(b"[WH workspace]") for b in bodies]
-    print(client, "marker counts in local requests:", counts, flush=True)
-    if not counts or max(counts) != 1:
-        print("\n".join(l[:1400] for l in diagnostic.splitlines() if "failed to load plugin" in l.lower())[-1200:]); print(diagnostic[-300:])
-        raise SystemExit(1)
+    print(args[0], cwd.name, "marker counts in local requests:", counts, flush=True)
+    if not counts or max(counts) != expected:
+        raise SystemExit(f"expected a local request with a maximum of {expected} markers")
 
 
 if __name__ == "__main__":
