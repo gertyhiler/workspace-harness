@@ -104,3 +104,74 @@ func TestDaemonService(t *testing.T) {
 		}
 	}
 }
+
+func TestDaemonShutdownCheckpoint(t *testing.T) {
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	task := daemonTask{id: "job", interval: time.Hour, run: func(context.Context) error { cancel(); return nil }}
+	task.loop(ctx, dir, func(string) {})
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	task.run = func(context.Context) error { t.Fatal("repeated successful job"); return nil }
+	task.loop(ctx, dir, func(status string) {
+		if status == "scheduled" {
+			stop()
+		}
+	})
+}
+func TestDaemonMissingReceipt(t *testing.T) {
+	fixture(t)
+	path := filepath.Join(location("config"), "daemon.json")
+	if e := save(path, daemonManifest{1, []daemonUnit{{Kind: "main"}}}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := loadDaemon(); e == nil {
+		t.Fatal("plan accepted missing receipt")
+	}
+	jobs, e := daemonTasks(true)
+	if e != nil || len(jobs) != 1 || jobs[0].run(context.Background()) == nil {
+		t.Fatal("expected isolated failure", e)
+	}
+}
+func TestDaemonBootout(t *testing.T) {
+	a := []string{"launchctl", "bootout", "gui/1/wh-daemon"}
+	for _, msg := range []string{`Could not find service "wh-daemon" in domain`, "permission denied"} {
+		err := runDaemonService(a, func(...string) ([]byte, error) { return []byte(msg), os.ErrPermission })
+		if (err == nil) != strings.HasPrefix(msg, "Could not find") {
+			t.Fatal(msg)
+		}
+	}
+}
+func TestDaemonParallelScans(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix service")
+	}
+	base := t.TempDir()
+	t.Setenv("WH_HOME", filepath.Join(base, "state"))
+	var tasks []daemonTask
+	for _, name := range []string{"first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"} {
+		root := filepath.Join(base, name)
+		run(t, base, 0, "init", root)
+		s, e := openSession(root)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = save(s.schedulePath(), scheduleRecord{Token: s.M.Digest}); e != nil {
+			t.Fatal(e)
+		}
+		job, e := (daemonUnit{Kind: "scan", Root: root}).task()
+		if e != nil {
+			t.Fatal(e)
+		}
+		tasks = append(tasks, job)
+	}
+	done := make(chan error, len(tasks))
+	for _, task := range tasks {
+		go func() { done <- task.run(context.Background()) }()
+	}
+	for range tasks {
+		if e := <-done; e != nil {
+			t.Error(e)
+		}
+	}
+}

@@ -27,3 +27,7 @@ Main and scan jobs run daily, worktree reconciliation every fifteen minutes. A f
 ## Stop and recover
 
 Use `wh daemon run` for foreground supervision only when the service is stopped. SIGTERM or Ctrl+C requests shutdown and waits for current maintenance to finish. For upgrades, stop the service first, verify that the process has exited and preserve the original executable. Preview `wh daemon remove` and repeat with `--apply` to unregister. A changed service definition requires inspection. Restore the previous user jobs only after the daemon has exited. Never restore an old queue over newer work.
+
+A missing binding or receipt fails the plan. At runtime that unit reports an error until the operator restores the registration and restarts the daemon. Other units continue. The changed field records the time of each transition separately from the process heartbeat. A graceful stop preserves the next deadline for work that finishes successfully. A forced termination after the service manager timeout can interrupt that write.
+
+After a failed bootstrap, verify the saved service definition and receipt against the preview. Run `wh daemon remove --apply` before retrying installation. Removal accepts an already unloaded macOS service only when launchctl confirms the service is absent. On Linux, inspect `systemctl --user status wh-daemon` and run `systemctl --user daemon-reload` if reload failed after removal.

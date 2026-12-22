@@ -41,10 +41,14 @@ type daemonHealth struct {
 	PID     int
 	Version string
 	Updated time.Time
+	Changed map[string]time.Time
 	Units   map[string]string
 }
 
-func loadDaemon() ([]daemonTask, error) {
+var unavailableUnit = errors.New("maintenance registration unavailable")
+
+func loadDaemon() ([]daemonTask, error) { return daemonTasks(false) }
+func daemonTasks(running bool) ([]daemonTask, error) {
 	p := filepath.Join(location("config"), "daemon.json")
 	st, err := os.Lstat(p)
 	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Size() > 65536 {
@@ -64,7 +68,9 @@ func loadDaemon() ([]daemonTask, error) {
 	var tasks []daemonTask
 	for _, u := range cfg.Units {
 		t, err := u.task()
-		if err != nil {
+		if running && errors.Is(err, unavailableUnit) {
+			t.run = func(context.Context) error { return err }
+		} else if err != nil {
 			return nil, fmt.Errorf("%s: %w", u.Kind, err)
 		}
 		if seen[t.id] {
@@ -100,17 +106,18 @@ func (u daemonUnit) task() (daemonTask, error) {
 		if !filepath.IsAbs(u.Root) {
 			return t, errors.New("absolute workspace root required")
 		}
+		t.id += "/" + key(filepath.Clean(u.Root))
 		var err error
 		root, err = canon(u.Root)
 		if err != nil {
-			return t, err
+			return t, unavailableUnit
 		}
 		s, err := openSession(root)
 		if err != nil || s.Root != root {
-			return t, errors.New("workspace binding mismatch")
+			return t, unavailableUnit
 		}
 		file = key(root)
-		t.id += "/" + file
+		t.id = u.Kind + "/" + file
 		if u.Kind == "worktree" {
 			file = "trees-" + file
 			t.interval = 15 * time.Minute
@@ -120,7 +127,7 @@ func (u daemonUnit) task() (daemonTask, error) {
 	}
 	var rec scheduleRecord
 	if read(filepath.Join(location("state"), "schedules", file+".json"), &rec) != nil || rec.Token == "" {
-		return t, errors.New("missing schedule receipt")
+		return t, unavailableUnit
 	}
 	args := []string{"maintenance", rec.Token}
 	if u.Kind == "worktree" {
@@ -154,9 +161,9 @@ func daemonCommand(o Options) Result {
 		if read(filepath.Join(dir, "health.json"), &h) != nil || !liveDaemon(h, time.Now().UTC()) {
 			return fail(5, errors.New("no current daemon heartbeat"))
 		}
-		return ok(Item{"pid": h.PID, "version": h.Version, "updated": h.Updated, "units": h.Units})
+		return ok(Item{"pid": h.PID, "version": h.Version, "updated": h.Updated, "units": h.Units, "changed": h.Changed})
 	}
-	tasks, e := loadDaemon()
+	tasks, e := daemonTasks(o.Args[1] == "run")
 	if e != nil {
 		return fail(5, e)
 	}
@@ -190,8 +197,13 @@ func serveDaemon(ctx context.Context, dir string, tasks []daemonTask) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	health := daemonHealth{PID: os.Getpid(), Version: Version, Units: map[string]string{}}
-	set := func(id, status string) { mu.Lock(); defer mu.Unlock(); health.Units[id] = status }
+	health := daemonHealth{PID: os.Getpid(), Version: Version, Changed: map[string]time.Time{}, Units: map[string]string{}}
+	set := func(id, status string) {
+		mu.Lock()
+		defer mu.Unlock()
+		health.Units[id] = status
+		health.Changed[id] = time.Now().UTC()
+	}
 	publish := func() error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -236,9 +248,6 @@ func (t daemonTask) loop(ctx context.Context, dir string, set func(string)) {
 	for ctx.Err() == nil {
 		set("running")
 		err := t.run(ctx)
-		if ctx.Err() != nil {
-			return
-		}
 		delay := t.interval
 		if delay == 0 {
 			delay = 30 * time.Second

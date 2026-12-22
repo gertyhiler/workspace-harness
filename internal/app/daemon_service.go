@@ -27,7 +27,7 @@ func daemonService(platform, base, exe string) job {
 		const name = "wh-daemon.service"
 		j.Files[filepath.Join(base, ".config/systemd/user", name)] = "[Unit]\nDescription=Workspace Harness daemon\n[Service]\nEnvironment=" + unitArg("PATH="+path) + "\nExecStart=" + unitArg(exe) + " daemon run\nRestart=on-failure\nRestartSec=30\nTimeoutStopSec=600\nUMask=0077\n[Install]\nWantedBy=default.target\n"
 		j.Start = [][]string{{"systemctl", "--user", "daemon-reload"}, {"systemctl", "--user", "enable", "--now", name}}
-		j.Stop = [][]string{{"systemctl", "--user", "disable", "--now", name}, {"systemctl", "--user", "daemon-reload"}}
+		j.Stop = [][]string{{"systemctl", "--user", "disable", "--now", name}}
 	}
 	return j
 }
@@ -69,10 +69,28 @@ func manageDaemon(install, apply bool) Result {
 		rec.Executable = old.Executable
 		rec.Job = daemonService(runtime.GOOS, home(), old.Executable)
 	}
-	r := manage(receipt, rec, install, apply, func(a []string) error { return exec.Command(a[0], a[1:]...).Run() })
+	r := manage(receipt, rec, install, apply, func(a []string) error {
+		return runDaemonService(a, func(args ...string) ([]byte, error) { return exec.Command(args[0], args[1:]...).CombinedOutput() })
+	})
+	if runtime.GOOS == "linux" && apply && !install && r.Code == 0 && len(r.Items) > 0 && r.Items[0]["receipt"] != nil {
+		if err := exec.Command("systemctl", "--user", "daemon-reload").Run(); err != nil {
+			return fail(1, err)
+		}
+	}
 	for _, i := range r.Items {
 		delete(i, "daily")
 		delete(i, "refresh")
 	}
 	return r
+}
+
+func runDaemonService(a []string, run func(...string) ([]byte, error)) error {
+	_, err := run(a...)
+	if err != nil && len(a) == 3 && a[0] == "launchctl" && a[1] == "bootout" {
+		out, probe := run("launchctl", "print", a[2])
+		if probe != nil && strings.Contains(string(out), `Could not find service "wh-daemon"`) {
+			return nil
+		}
+	}
+	return err
 }
