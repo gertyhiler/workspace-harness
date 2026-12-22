@@ -132,6 +132,25 @@ func TestDaemonMissingReceipt(t *testing.T) {
 	if e != nil || len(jobs) != 1 || jobs[0].run(context.Background()) == nil {
 		t.Fatal("expected isolated failure", e)
 	}
+	dir := t.TempDir()
+	stamp := filepath.Join(dir, key("main")+".json")
+	due := time.Now().UTC().Add(time.Hour)
+	if e := save(stamp, due); e != nil {
+		t.Fatal(e)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	var observed string
+	jobs[0].loop(ctx, dir, func(s string) {
+		if s != "running" {
+			observed = s
+			stop()
+		}
+	})
+	var saved time.Time
+	if !strings.HasPrefix(observed, "error:") || read(stamp, &saved) != nil || !saved.Equal(due) {
+		t.Fatal(observed, saved)
+	}
 }
 func TestDaemonBootout(t *testing.T) {
 	a := []string{"launchctl", "bootout", "gui/1/wh-daemon"}

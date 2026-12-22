@@ -69,6 +69,7 @@ func daemonTasks(running bool) ([]daemonTask, error) {
 	for _, u := range cfg.Units {
 		t, err := u.task()
 		if running && errors.Is(err, unavailableUnit) {
+			t.interval = 0 // Surface missing registration immediately, even with a persisted deadline.
 			t.run = func(context.Context) error { return err }
 		} else if err != nil {
 			return nil, fmt.Errorf("%s: %w", u.Kind, err)
