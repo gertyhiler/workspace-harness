@@ -128,6 +128,10 @@ func TestDaemonMissingReceipt(t *testing.T) {
 	if _, e := loadDaemon(); e == nil {
 		t.Fatal("plan accepted missing receipt")
 	}
+	if runtime.GOOS == "windows" {
+		run(t, t.TempDir(), 2, "daemon", "run")
+		return
+	}
 	jobs, e := daemonTasks(true)
 	if e != nil || len(jobs) != 1 || jobs[0].run(context.Background()) == nil {
 		t.Fatal("expected isolated failure", e)
