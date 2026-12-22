@@ -206,6 +206,8 @@ func (q queue) recoverTurn(ctx context.Context, c *codexClient, r route, j *fact
 		if len(t.Turns) == 0 || t.Turns[len(t.Turns)-1].ID != j.Turn {
 			return errors.New("different turn active")
 		}
+		j.state(statusNote(t.Status))
+		q.save(*j)
 		_, e = c.call("thread/resume", obj{"threadId": j.Thread})
 		if e != nil {
 			return e

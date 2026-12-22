@@ -194,3 +194,9 @@ is not a failed task.
 ## User service
 
 Run `wh factory service install` once from a stable installed binary with no foreground scheduler. It creates a macOS LaunchAgent or enables a Linux systemd user unit. Use `wh factory service status` and `wh factory service remove` to inspect and uninstall. To switch back to foreground operation, remove the service and run `wh factory start`. Credentials remain with the local provider clients. Keep Codex available on the same host.
+
+## Single service
+
+The 0.14 pilot registers a compiled worker in [WH daemon](daemon.md). Add `{"kind":"factory","slots":2,"poll":30}` to units. Stop the standalone scheduler and disable its login service before starting the daemon. Do not reset existing baselines. The worker reopens the original SQLite queue, checks policy fingerprints and competes for the same scheduler lock. CLI status and task commands keep using that database. A stopped worker requires a daemon restart to start again.
+
+Use `wh daemon status --json` for process health and `wh factory status --json` for task states and source warnings. On shutdown, live turns stay with the shared Codex runtime. Inspect uncertain work before resuming. Keep repository publication authority explicit in the approved workflow. Leave tool sandbox and approval overrides unset where the operator has configured a trusted autonomous implementation environment. Read-only tasks may still require a restricted sandbox.

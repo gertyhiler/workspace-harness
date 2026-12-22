@@ -41,7 +41,9 @@ type queue struct{ *sql.DB }
 
 func factoryDir() string { return filepath.Join(location("state"), "factory") }
 func openQueue() (queue, error) {
-	dir := factoryDir()
+	return openQueueAt(factoryDir())
+}
+func openQueueAt(dir string) (queue, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return queue{}, err
 	}
