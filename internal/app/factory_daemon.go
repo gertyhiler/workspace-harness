@@ -13,7 +13,8 @@ func init() {
 	}
 }
 func factoryWorker(u daemonUnit, dir string, discover func(queue) routes) daemonWorker {
-	return func(ctx context.Context) error {
+	return func(ctx context.Context) (err error) {
+		defer containFactoryFailure(&err)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -28,4 +29,18 @@ func factoryWorker(u daemonUnit, dir string, discover func(queue) routes) daemon
 		}
 		return q.serveIn(ctx, rs, u.Slots, u.Poll, dir)
 	}
+}
+
+// Storage uses panic on failures that make it unsafe to continue dispatch.
+// Fail the affected queue without exposing provider or database contents.
+var errFactoryFailure = errors.New("Factory queue failure; inspect local storage before restarting")
+
+func containFactoryFailure(err *error) {
+	if recover() != nil {
+		*err = errFactoryFailure
+	}
+}
+func runFactoryTask(fn func() error) (err error) {
+	defer containFactoryFailure(&err)
+	return fn()
 }

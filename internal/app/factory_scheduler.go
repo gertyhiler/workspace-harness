@@ -193,7 +193,7 @@ func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			e := fn()
+			e := runFactoryTask(fn)
 			select {
 			case events <- resultEvent{id, e}:
 			case <-ctx.Done():
@@ -286,6 +286,9 @@ func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir 
 			return nil
 		case <-tick.C:
 		case ev := <-events:
+			if errors.Is(ev.err, errFactoryFailure) {
+				return ev.err
+			}
 			delete(busy, ev.key)
 			if ev.err == nil {
 				continue

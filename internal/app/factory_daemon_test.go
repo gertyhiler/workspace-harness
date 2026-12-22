@@ -52,3 +52,22 @@ func TestFactoryDaemon(t *testing.T) {
 		t.Fatal("stale queue heartbeat")
 	}
 }
+
+func TestFactoryFailureContained(t *testing.T) {
+	if runFactoryTask(func() error { panic("sensitive") }) != errFactoryFailure {
+		t.Fatal("task failure not contained")
+	}
+	dir := t.TempDir()
+	q, e := openQueueAt(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	if _, err := q.Exec("DROP TABLE meta; CREATE TABLE meta (id TEXT PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	f := factoryWorker(daemonUnit{Slots: 1, Poll: 30}, dir, func(q queue) routes { q.get("trust"); return nil })
+	if err := f(context.Background()); err != errFactoryFailure {
+		t.Fatal(err)
+	}
+}
