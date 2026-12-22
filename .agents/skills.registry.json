@@ -525,6 +525,18 @@
         "payload": "sha256:c0c5d8de76113f061f565cec854d88da651d7c7080f86427aad40dfc4793c6c9",
         "metadata": null
       }
+    },
+    "architecture-audit": {
+      "categoryId": "processes",
+      "source": {
+        "id": "gertyhiler",
+        "path": "skills/architecture-audit",
+        "revision": "978a930b12400bdf6b35b5710ac45620917807e0"
+      },
+      "hashes": {
+        "payload": "sha256:26e1e9020e5de42aea1382d0631638d0804c744ce32c91cbc91007fe04453367",
+        "metadata": "sha256:324bb3e7abbb18e0e0e7ef4b62d4c1b351278c8c4cf02faaff3bd9cbe321b0a0"
+      }
     }
   }
 }

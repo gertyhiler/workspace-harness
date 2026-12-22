@@ -27,7 +27,7 @@ Repeat for each selected skill. Keep versions pinned and record the visible clie
 
 ## Contributor harness
 
-Use [Project Harness](https://github.com/gertyhiler/project-harness) as the audit baseline. Stage 0 covers repository routing, Make commands, synthetic tests, docs CI and local checks. The versioned contributor registry pins 42 packages. Native role definitions are configuration examples until exercised on the target client. Restore the contributor environment from this checkout with Node 22+ and network access.
+Use [Project Harness](https://github.com/gertyhiler/project-harness) as the audit baseline. Stage 0 covers repository routing, Make commands, synthetic tests, docs CI and local checks. The versioned contributor registry pins 43 packages. Native role definitions are configuration examples until exercised on the target client. Restore the contributor environment from this checkout with Node 22+ and network access.
 
 ```sh
 npx --yes @gertyhiler/skillsx@0.2.2 restore
@@ -36,3 +36,5 @@ python3 -IB .agents/skills/processes/setup-workflows/scripts/audit.py --root .
 ```
 
 Inspect the source revisions before restoring into a trusted agent environment. Installed packages stay ignored. Before release audit the Go toolchain, probe roles and enforce candidate-specific Git checks. The design package does not establish a complete Project Harness rollout.
+
+Run the contributor skill `architecture-audit` only for an explicit architecture audit request. Follow [review](workflows/review.md) for normal changes. The CLI uses local Git. Database administration, Grafana and frontend checks require a matching task.
