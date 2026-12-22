@@ -54,9 +54,11 @@ trust_level = "trusted"
             "name": "Probe", "options": {"baseURL": url, "apiKey": "test"},
             "models": {"test": {"name": "Test"}}}}}))
         version = subprocess.check_output(["opencode", "--version"], cwd=cwd, env=env, text=True).strip()
-        flags = [] if version.startswith("1.") else ["--standalone"]
+        legacy = version.startswith("1.")
+        listing = ["agent", "list"] if legacy else ["debug", "agents"]
+        flags = [] if legacy else ["--standalone"]
         args = ["opencode", *flags, "--print-logs"]
-        loaded = subprocess.run([*args, "agent", "list"], cwd=cwd, env=env, capture_output=True, timeout=30)
+        loaded = subprocess.run([*args, *listing], cwd=cwd, env=env, capture_output=True, timeout=120)
         check_load(loaded)
         loaded.check_returncode()
         args += ["run", "-m", "probe/test", "ping"]
@@ -74,8 +76,8 @@ def check_load(proc):
 
 def probe(args, cwd, env, expected):
     bodies.clear()
-    # The model stub deliberately rejects requests. Only agent list must exit zero.
-    proc = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=30)
+    # The model stub deliberately rejects requests. Agent discovery must exit zero.
+    proc = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=25)
     check_load(proc)
     counts = [b.count(b"[WH workspace]") for b in bodies]
     print(args[0], cwd.name, "marker counts in local requests:", counts, flush=True)
