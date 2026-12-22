@@ -1,4 +1,4 @@
-# CLI · 0.13.0
+# CLI · 0.14.0
 
 See [operator guide](../workflows/operator.md) for setup, profile trust and rollback. Resolve from the current working directory unless `--cwd PATH` is supplied. Human output defaults to compact Markdown. Queries support `--json`. Never require an LLM.
 
@@ -107,3 +107,7 @@ Default removal stores project YAML and moves a clean primary checkout to a reco
 `wh remove ID --purge` permanently deletes instead. An applied purge contacts origin and requires matching published branch and tag tips, a normal checkout, no stash, no ignored files and no hidden index entries. Even a branch behind origin can block it. It does not preserve local Git settings, hooks or reflogs. A preview never contacts the remote. Use default removal when in doubt.
 
 For a generated map at `CONFIG/maps/ID` with a digest receipt at `CONFIG/managed-maps/ID.json`, create a local `CONFIG/managed-maps/ID.source.json` containing a JSON string with the absolute source map directory. Both maps must load with the same workspace ID. WH updates both project files and the receipt. A missing pointer blocks edits. Keep these absolute paths local. Independent machine policies such as `wh main` are unchanged.
+
+## User daemon
+
+See the [service contract](../workflows/daemon.md). Use `wh daemon plan`, `run`, `status`, `install` or `remove`. Installation and removal require `--apply` for writes.

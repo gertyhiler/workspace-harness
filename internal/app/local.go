@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -325,6 +326,9 @@ func facts(p string, detail bool) Item {
 	}
 	return r
 }
+
+var scanRegistry sync.Mutex
+
 func (s *Session) scan(write bool) ([]Item, error) {
 	found := map[string]bool{}
 	ext := map[string]string{}
@@ -395,6 +399,8 @@ func (s *Session) scan(write bool) ([]Item, error) {
 		}
 	}
 	if write {
+		scanRegistry.Lock()
+		defer scanRegistry.Unlock()
 		unlock, e := lock("registry")
 		if e != nil {
 			return nil, e

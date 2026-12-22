@@ -2,6 +2,12 @@
 
 User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
 
+## [0.14.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.14.0) · 2026-12-22
+
+- Run existing main, scan and worktree schedules in one opt-in [user daemon](docs/workflows/daemon.md) on macOS and Linux.
+- Inspect planned units and the runtime heartbeat. Preserve previous timers for rollback. No automatic migration.
+- The public binary includes maintenance. Factory remains a separate pilot.
+
 ## [0.13.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.13.0) · 2026-12-21
 
 - Inspect linked checkouts, pin exceptions and opt into scheduled reconciliation on macOS or Linux.
