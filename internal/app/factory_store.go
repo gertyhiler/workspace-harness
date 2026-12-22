@@ -13,7 +13,12 @@ import (
 )
 
 type factoryJob struct {
+	CardHead  string `json:",omitempty"`
+	QueryRule string `json:",omitempty"`
 	selection
+	ReviewRounds                                                                     int
+	AwaitPR                                                                          bool
+	ReviewSHA, Implementer, ReviewThread                                             string
 	InitialBranch, TreeID                                                            string
 	Request                                                                          *eventRun
 	Event                                                                            *eventRun
@@ -131,6 +136,12 @@ func (q queue) enqueue(r route, id, flow string, auto bool) (string, error) {
 }
 
 func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection) (string, error) {
+	return q.enqueueFrom(r, id, flow, auto, choice, "")
+}
+func (q queue) enqueueFrom(r route, id, flow string, auto bool, choice selection, query string) (string, error) {
+	if (factoryJob{Flow: flow}).implementation() && !r.supportsImplementation() {
+		return "", errors.New("unsupported implementation handoff")
+	}
 	if auto && r.Text[flow] == "" {
 		return "", errors.New("unknown workflow")
 	}
@@ -139,7 +150,7 @@ func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection
 		key += fmt.Sprintf("/mr-%d/%s", choice.CandidateMR, choice.CandidateSHA)
 	}
 	now := time.Now().Unix()
-	j := factoryJob{selection: choice, Key: key, Issue: id, Flow: flow, Auto: auto, Route: r.key(), Created: now, Policy: r.digest()}
+	j := factoryJob{QueryRule: query, selection: choice, Key: key, Issue: id, Flow: flow, Auto: auto, Route: r.key(), Created: now, Policy: r.digest()}
 	if r.Text[flow] == "" {
 		effective, hash, e := r.manual(flow)
 		if e != nil {

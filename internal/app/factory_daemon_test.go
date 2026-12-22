@@ -53,6 +53,11 @@ func TestFactoryDaemon(t *testing.T) {
 	}
 }
 
+func TestNoProfileUnits(t *testing.T) {
+	if _, err := (daemonUnit{Kind: "factory-github", Slots: 1, Poll: 30}).task(); err == nil {
+		t.Fatal("second scheduler accepted")
+	}
+}
 func TestFactoryFailureContained(t *testing.T) {
 	if runFactoryTask(func() error { panic("sensitive") }) != errFactoryFailure {
 		t.Fatal("task failure not contained")

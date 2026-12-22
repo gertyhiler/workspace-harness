@@ -50,6 +50,9 @@ esac`)
 	issue := func(label string) {
 		write(t, filepath.Join(bin, "issue"), fmt.Sprintf(`{"iid":5,"state":"opened","labels":[%q]}`, label))
 	}
+	rule := r.Rules["review"]
+	rule.Action.RequireOwnerMR = true
+	r.Rules["review"] = rule
 	issue("ready-for-agent")
 	triage := factoryJob{Key: "triage", Route: r.key(), Issue: "5", Flow: "triage", BeforeNote: 1, State: "waiting_input", DecisionTurn: "t"}
 	q.save(triage)
@@ -99,6 +102,13 @@ esac`)
 		t.Fatal("Draft must not force an automatic handoff", j)
 	}
 	setMR("failed", 7)
+	stale, _ := os.ReadFile(file)
+	write(t, file, strings.Replace(string(stale), `"head_pipeline":{"sha":"`+sha, `"head_pipeline":{"sha":"old`, 1))
+	q.verify(ctx, r, &j)
+	if j.State != "waiting_external" {
+		t.Fatal("repair attempted for stale pipeline", j.State)
+	}
+	setMR("failed", 7)
 	q.verify(ctx, r, &j)
 	if j.State != "retrying" {
 		t.Fatal(j)
@@ -109,9 +119,6 @@ esac`)
 	if j.State != "completed" {
 		t.Fatal(j)
 	}
-	rule := r.Rules["review"]
-	rule.Action.RequireOwnerMR = true
-	r.Rules["review"] = rule
 	a := activity{Kind: "gitlab.mr.comment.created", Body: "@owner changes required", Author: actor{8, "reviewer"}, MR: 1, ID: 10}
 	setMR("success", 99)
 	if q.consume(ctx, r, a, false) == nil {

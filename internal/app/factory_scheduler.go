@@ -66,7 +66,7 @@ func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64,
 			continue
 		}
 		if j.implementation() && slices.ContainsFunc(js, func(other factoryJob) bool {
-			return other.Route == j.Route && other.Issue == j.Issue && other.Flow == "triage" && other.State != "completed" && other.State != "cancelled"
+			return other.Route == j.Route && other.Issue == j.Issue && other.Flow == "triage" && other.State != "completed" && other.State != "cancelled" && !(r.Board != nil && other.State == "paused")
 		}) {
 			continue
 		}
@@ -83,35 +83,6 @@ func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64,
 	return best
 }
 
-func (q queue) poll(ctx context.Context, rs routes) {
-	for _, r := range rs {
-		if ctx.Err() != nil {
-			return
-		}
-		if len(r.Rules) > 0 {
-			e := q.events(ctx, r, "poll")
-			if e != nil {
-				q.set("events-error:"+r.key(), e.Error())
-			} else {
-				q.set("events-error:"+r.key(), "")
-				q.set("last-events:"+r.key(), time.Now().UTC().Format(time.RFC3339))
-			}
-		}
-		if len(r.Triggers) == 0 {
-			continue
-		}
-		m, e := r.scan(ctx)
-		if e == nil {
-			e = q.observe(r, m, "poll")
-		}
-		if e != nil {
-			q.set("error:"+r.key(), e.Error())
-			fmt.Fprintln(os.Stderr, r.ID, e)
-			continue
-		}
-		q.set("error:"+r.key(), "")
-	}
-}
 func (q queue) handle(j *factoryJob, r route) {
 	a := j.Action
 	switch a {
@@ -130,7 +101,13 @@ func (q queue) handle(j *factoryJob, r route) {
 		if j.Turn != "" {
 			return
 		}
+		if j.AwaitPR && a != "reopen" {
+			j.Due = 0
+			j.state("waiting_external", "recheck PR after pause")
+			break
+		}
 		if a == "fresh" {
+			j.CardHead = ""
 			j.Thread = ""
 		}
 		if a == "reopen" && j.Cleaned {
@@ -147,6 +124,17 @@ func (q queue) handle(j *factoryJob, r route) {
 		j.Seconds = 0
 		if a == "fresh" {
 			j.Tokens = 0
+		}
+		if a == "reopen" && (r.Tracker == "github" || r.codeProvider() == "github" || r.Board != nil) {
+			j.CardHead = ""
+			j.ReviewThread = ""
+			j.ReviewRounds = 0
+			j.AwaitPR = false
+			j.ReviewSHA = ""
+			j.Implementer = ""
+			j.Thread = ""
+			j.Evidence = ""
+			j.MR = 0
 		}
 		if a == "reopen" {
 			j.Request = nil // A new label activation never inherits an old command.
@@ -203,16 +191,20 @@ func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir 
 	fmt.Printf("Factory started · %d routes · %d slots · codex agents\n", len(rs), cap)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	var next time.Time
+	next := map[string]time.Time{}
+	polls := subscriptions(rs, seconds)
 	for {
 		if q.get("stop") != "" || ctx.Err() != nil {
 			return nil
 		}
 		now := time.Now()
 		q.set("heartbeat", strconv.FormatInt(now.Unix(), 10))
-		if seconds > 0 && now.After(next) && !busy["poll"] {
-			launch("poll", func() error { q.poll(ctx, rs); return nil })
-			next = now.Add(time.Duration(seconds) * time.Second)
+		for _, sub := range polls {
+			id := sub.key()
+			if !busy[id] && !now.Before(next[id]) {
+				next[id] = now.Add(sub.interval)
+				launch(id, func() error { return q.pollSource(ctx, sub) })
+			}
 		}
 		js := q.list()
 		s := newSlots()
@@ -327,9 +319,20 @@ func (q queue) active() bool {
 	return time.Now().Unix()-stamp < 15
 }
 func (q queue) status(rs routes, asJSON bool) {
+	q.statusScope(rs, asJSON, false)
+}
+func (q queue) statusScope(rs routes, asJSON, filter bool) {
 	js := q.list()
+	if filter {
+		js = slices.DeleteFunc(js, func(j factoryJob) bool { _, ok := rs[j.Route]; return !ok })
+	}
 	warnings := []string{}
 	for _, r := range rs {
+		for _, sub := range subscriptions(routes{r.key(): r}, 30) {
+			if msg := q.get("error:" + sub.key()); msg != "" {
+				warnings = append(warnings, r.ID+" "+sub.source.Provider+" "+msg)
+			}
+		}
 		for _, prefix := range []string{"events-error:", "rejected:"} {
 			if s := q.get(prefix + r.key()); s != "" {
 				warnings = append(warnings, r.ID+" "+s)
@@ -348,8 +351,12 @@ func (q queue) status(rs routes, asJSON bool) {
 	if asJSON {
 		sources := map[string]any{}
 		for _, r := range rs {
-			if len(r.Rules) > 0 {
-				sources[r.Workspace+"/"+r.ID] = obj{"skipped": q.get("skipped:" + r.key()), "cursor": q.get("events:" + r.key()), "checked": q.get("last-events:" + r.key())}
+			if len(r.Sources) > 0 {
+				checked := map[string]string{}
+				for _, s := range subscriptions(routes{r.key(): r}, 30) {
+					checked[s.source.Provider] = q.get("checked:" + s.key())
+				}
+				sources[r.Workspace+"/"+r.ID] = obj{"last_poll": checked, "sources": r.Sources, "skipped": q.get("skipped:" + r.key()), "cursor": q.get("events:" + r.key()), "checked": q.get("last-events:" + r.key())}
 			}
 		}
 		fmt.Println(ticketData(obj{"running": q.active(), "jobs": js, "warnings": warnings, "sources": sources}))

@@ -34,6 +34,12 @@ func (r route) issueFor(m mergeRequest) (string, error) {
 	return "", reject("missing issue binding")
 }
 
+func implementerThread(j factoryJob) string {
+	if j.implementation() && j.ReviewSHA != "" {
+		return j.Implementer
+	}
+	return j.Thread
+}
 func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 	run := j.Event
 	if run == nil {
@@ -46,7 +52,7 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 	// Prefer the durable binding from a previous implementation.
 	for i := len(js) - 1; i >= 0; i-- {
 		old := js[i]
-		if old.Route != j.Route || old.Cleaned || old.Key == j.Key || old.Thread == "" || old.Flow == "triage" {
+		if old.Route != j.Route || old.Policy != j.Policy || old.Cleaned || old.Key == j.Key || implementerThread(old) == "" || old.Flow == "triage" {
 			continue
 		}
 		if j.MR != 0 && old.MR != j.MR || j.MR == 0 && old.Issue != j.Issue {
@@ -55,11 +61,11 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 		if j.Issue == "" {
 			j.Issue = old.Issue
 		}
-		if j.MR == 0 && old.MR > 0 {
+		if j.MR == 0 && old.MR > 0 && run.Session == "implementer" {
 			j.MR = old.MR
 		}
 		if run.Session == "implementer" && j.Thread == "" && old.Path != "" && (old.implementation() || old.Event != nil && old.Event.Session == "implementer") {
-			j.Thread = old.Thread
+			j.Thread = implementerThread(old)
 			j.Path = old.Path
 			j.Branch = old.Branch
 		}
@@ -69,7 +75,14 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 		if e != nil {
 			return e
 		}
-		if m.IID != j.MR || m.Target != r.Target || m.State != "opened" || m.Project == 0 || m.Project != m.Destination || m.SHA == "" || m.Source == "" || m.Source == r.Target {
+		terminal := run.Source.Kind == "change.merged" || run.Source.Kind == "change.closed"
+		if terminal && "change."+m.State != run.Source.Kind {
+			return reject("change state mismatch")
+		}
+		if run.Source.SHA != "" && run.Source.SHA != m.SHA {
+			return reject("event revision changed")
+		}
+		if m.IID != j.MR || m.Target != r.Target || (!terminal && m.State != "opened") || m.Project == 0 || m.Project != m.Destination || m.SHA == "" || m.Source == "" || m.Source == r.Target {
 			return reject("MR identity, target or state mismatch")
 		}
 		if r.Rules[run.Rule].Action.RequireOwnerMR && m.Author != r.Owner {
@@ -88,6 +101,17 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 		j.Branch = m.Source
 		run.Source.SHA = m.SHA
 		run.Source.URL = m.URL
+		if run.Source.Kind == "ci.completed" {
+			if r.codeProvider() == "github" {
+				m.Pipeline, e = r.ghChecks(ctx, m)
+				if e != nil {
+					return e
+				}
+			}
+			if m.Pipeline == nil || m.Pipeline.ID != run.Source.ID || m.Pipeline.SHA != j.Base || m.Pipeline.Status != run.Source.Status {
+				return reject("pipeline changed")
+			}
+		}
 		if run.RequireApproval {
 			if m.Draft {
 				return reject("MR is a draft")
@@ -107,6 +131,17 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 			if !ok {
 				return reject("missing owner approval")
 			}
+		}
+		if terminal {
+			if run.Session == "implementer" || run.RequireApproval {
+				return reject("closed change needs a new session")
+			}
+			j.Thread = ""
+			j.Path = r.Repo
+			if j.Issue == "" {
+				return reject("missing issue binding")
+			}
+			return nil
 		}
 		if j.Path == "" {
 			for _, block := range strings.Split(git(r.Repo, "worktree", "list", "--porcelain"), "\n\n") {
@@ -131,6 +166,10 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 	t, e := r.ticket(ctx, j.Issue)
 	if e != nil {
 		return e
+	}
+	if run.Source.Kind == "issue.closed" && t.State == "closed" && run.Session != "implementer" {
+		j.Path = r.Repo
+		return nil
 	}
 	if t.State != "opened" {
 		return reject("issue closed")

@@ -2,12 +2,12 @@ package app
 
 import (
 	"context"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 	"net/url"
 	"os/exec"
-	"path/filepath"
+
 	"slices"
 	"strconv"
 	"strings"
@@ -33,7 +33,7 @@ type feedItem struct {
 }
 
 func (f feedItem) event() activity {
-	a := activity{ID: f.ID, Author: f.Author, Imported: f.Imported}
+	a := activity{Provider: "gitlab", ID: f.ID, Author: f.Author, Imported: f.Imported}
 	n := f.Note
 	switch {
 	case f.Action == "commented on" && n.ID > 0 && !n.System && !n.Imported && n.Author.ID == f.Author.ID:
@@ -47,12 +47,28 @@ func (f feedItem) event() activity {
 			a.Kind = "gitlab.issue.comment.created"
 			a.Issue = strconv.Itoa(n.IID)
 		}
+	case f.Kind == "MergeRequest" && (f.Action == "merged" || f.Action == "closed" || f.Action == "opened" || f.Action == "created" || f.Action == "reopened"):
+		a.MR = f.IID
+		a.Status = f.Action
+		if a.Status == "created" || a.Status == "reopened" {
+			a.Status = "opened"
+		}
+		a.Kind = "change." + a.Status
+	case f.Kind == "Issue" && (f.Action == "closed" || f.Action == "reopened"):
+		a.Issue = strconv.Itoa(f.IID)
+		a.Status = f.Action
+		a.Kind = "issue.closed"
+		if f.Action == "reopened" {
+			a.Kind = "issue.status.changed"
+			a.Status = "opened"
+		}
 	case f.Kind == "MergeRequest" && f.Action == "approved":
 		a.Kind = "gitlab.mr.approved"
 		a.Decision = "approved"
 		a.MR = f.IID
-	case f.Kind == "Issue" && f.Action == "opened":
+	case f.Kind == "Issue" && (f.Action == "opened" || f.Action == "created"):
 		a.Kind = "gitlab.issue.opened"
+		a.Status = "opened"
 		a.Issue = strconv.Itoa(f.IID)
 	}
 	return a
@@ -88,6 +104,9 @@ func (r route) readFeed(ctx context.Context, after int) ([]activity, int, error)
 func (r route) identity(ctx context.Context) error {
 	if e := r.checkOrigin(); e != nil {
 		return e
+	}
+	if r.codeProvider() == "github" || r.Tracker == "github" {
+		return r.githubIdentity(ctx)
 	}
 	var me actor
 	if e := provider(ctx, r.Repo, &me, "glab", "api", "--hostname", r.Host, "user"); e != nil {
@@ -160,6 +179,9 @@ func (q queue) events(ctx context.Context, r route, mode string) error {
 			return e
 		}
 		for _, a := range list {
+			if a.MR == 0 && r.Tracker == "jira" || len(r.Sources) > 0 && !r.acceptsEvent(a) {
+				continue
+			}
 			if a.Kind == "gitlab.mr.approved" && a.Author.ID == r.Owner.ID {
 				q.set(fmt.Sprintf("approval:%s:%d", r.key(), a.MR), ticketData(a))
 			}
@@ -191,62 +213,13 @@ func (q queue) events(ctx context.Context, r route, mode string) error {
 	if mode != "preview" {
 		q.set(key, strconv.Itoa(high))
 	}
-	for name, rule := range r.Rules {
-		if rule.Event != "jira.entered" {
-			continue
-		}
-		if e := q.jql(ctx, r, name, rule, mode); e != nil {
-			return e
-		}
-	}
+
 	return nil
 }
 
 type rejected struct{ error }
 
 func reject(msg string) error { return rejected{errors.New(msg)} }
-
-func (q queue) jql(ctx context.Context, r route, name string, rule eventRule, mode string) error {
-	var items []ticket
-	if e := provider(ctx, r.Repo, &items, filepath.Join(home(), ".local/bin/wh-factory-jira-search"), rule.JQL); e != nil {
-		return e
-	}
-	key := "query:" + r.key() + ":" + name
-	last := map[string]bool{}
-	if mode == "poll" && json.Unmarshal([]byte(q.get(key)), &last) != nil {
-		return errors.New("missing JQL baseline")
-	}
-	now := map[string]bool{}
-	for _, t := range items {
-		if !strings.HasPrefix(t.Key, r.Prefix+"-") {
-			continue
-		}
-		a := activity{Kind: "jira.entered", Issue: t.Key, Status: t.Status}
-		ok, e := r.matches(rule, a)
-		if e != nil {
-			return e
-		}
-		if !ok {
-			continue
-		}
-		now[t.Key] = true
-		if mode == "poll" && !last[t.Key] {
-			if rule.Action.Workflow == "" {
-				return errors.New("JQL requires workflow")
-			}
-			if _, e = q.enqueue(r, t.Key, rule.Action.Workflow, false); e != nil {
-				return e
-			}
-		}
-	}
-	if mode != "preview" {
-		q.set(key, ticketData(now))
-	}
-	if mode != "poll" {
-		fmt.Println(r.ID, name, "JQL matches", len(now))
-	}
-	return nil
-}
 
 func (r route) notePath(a activity) string {
 	if a.MR > 0 {
@@ -258,6 +231,9 @@ func (r route) confirmNote(ctx context.Context, a activity) error {
 	if a.Note == 0 {
 		return nil
 	}
+	if a.Provider == "github" {
+		return r.githubNote(ctx, a)
+	}
 	var n gitNote
 	if e := r.api(ctx, r.notePath(a), &n); e != nil {
 		return e
@@ -268,6 +244,9 @@ func (r route) confirmNote(ctx context.Context, a activity) error {
 	return nil
 }
 func (r route) react(ctx context.Context, a activity, emoji string) error {
+	if a.Provider == "github" {
+		return r.githubReaction(ctx, a, emoji)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "glab", "api", "--hostname", r.Host, "projects/"+url.PathEscape(r.Repository)+r.notePath(a)+"/award_emoji", "--method", "POST", "--raw-field", "name="+emoji)
@@ -292,11 +271,11 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 	if a.ID <= 0 && !preview {
 		return reject("missing event ID")
 	}
-	if a.Kind == "gitlab.issue.opened" && flow != "" && !preview {
+	if normalized(a.Kind) == "issue.created" && flow != "" && !preview && !run.RequireApproval && !r.Rules[run.Rule].Action.RequireOwnerMR {
 		_, e = q.enqueue(r, a.Issue, flow, false)
 		return e
 	}
-	if a.MR == 0 && r.Tracker != "gitlab" {
+	if a.MR == 0 && r.Tracker == "jira" {
 		return reject("expected a linked GitLab MR")
 	}
 	if flow == "" {
@@ -327,7 +306,7 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 	var replace string
 	// Issue workflow commands must take the same path as label intake.
 	// A plain event turn has neither checkout provisioning nor a handoff check.
-	if a.Kind == "gitlab.issue.comment.created" && (j.implementation() || flow == "triage") {
+	if a.MR == 0 && normalized(a.Kind) == "comment.created" && (j.implementation() || flow == "triage") {
 		if run.RequireApproval || r.Rules[run.Rule].Action.RequireOwnerMR {
 			return reject("workflow command requires an MR")
 		}
@@ -373,7 +352,7 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 			}
 		}
 	}
-	j.state("queued", "GitLab "+run.Rule)
+	j.state("queued", a.Provider+" "+run.Rule)
 	res, e := q.Exec(`INSERT INTO jobs(id,data) VALUES (?,?)
  ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE jobs.action='' AND jobs.data=?`, j.Key, ticketData(j), replace)
 	if e != nil {

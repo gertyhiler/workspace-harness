@@ -196,7 +196,8 @@ Use full task keys from status for task actions. Running WH without Factory rema
 
 1. **Controlled fixtures before live trials.** Run five agreed tasks, plus a separate triage case. Verify selection, concurrency, worktree isolation and operator interaction.
 2. **GitLab Issues, delivery to a reviewer.** Verify actual MR handoff, draft removal, review feedback and rework. Stop at the authorized boundary.
-3. **Jira, manual queue.** Verify local execution on a managed machine, status and assignee selection, permissions and the transition to QA or an authorized release. First validate read-only access and triage. JQL entry is opt-in. GitHub is deferred.
+3. **Jira, manual queue.** Verify local execution on a managed machine, status and assignee selection, permissions and the transition to QA or an authorized release. First validate read-only access and triage. JQL entry is opt-in.
+4. **Private GitHub Projects.** Verify explicit field selection, distinct area routing, isolated read-only review and successful checks on the reviewed SHA. See the [operator guide](../workflows/factory.md) for limits.
 
 Use [synthetic rehearsals](../workflows/pilots.md) before live trials. Keep private transcripts, maps, identities and acceptance evidence outside Git. These checks define the exit criteria.
 

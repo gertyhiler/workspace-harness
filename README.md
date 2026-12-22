@@ -2,7 +2,7 @@
 
 **One map for the repositories you work on together.** WH is an offline-first CLI for developers and coding agents. Start in a frontend checkout, find the service that owns reservations and check which worktree you are about to edit.
 
-[v0.14.0 · Early Access](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.14.0) · [Install](#install) · [Setup prompt](#setup-prompt) · [Manual setup](#manual-setup) · [Commands](#commands) · [Русский](README.ru.md)
+[v0.15.0 · Early Access](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.15.0) · [Install](#install) · [Setup prompt](#setup-prompt) · [Manual setup](#manual-setup) · [Commands](#commands) · [Русский](README.ru.md)
 
 [Run one daemon](docs/workflows/daemon.md) for previously registered maintenance jobs.
 
@@ -183,7 +183,7 @@ Set `worktrees` relative to the workspace root. Project settings take priority o
 | `wh projects` | List mapped projects |
 | `wh resolve "QUERY"` | Find projects by name, role or purpose |
 | `wh context [ID]` | Check paths, instructions and Git state |
-| `wh factory --help` | [Optional local Codex scheduler pilot](docs/workflows/factory.md) |
+| `wh factory --help` | [Event-driven Factory](docs/workflows/factory.md) |
 | `wh dependencies ID --reverse` | Find direct consumers |
 | `wh add URL --group ID --dry-run` | Preview registration |
 | `wh remove ID --dry-run` | Preview removal and recovery paths |

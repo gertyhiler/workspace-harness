@@ -15,10 +15,11 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const pilotVersion = Version + "-factory.9"
+const pilotVersion = Version
 
 type trigger struct {
 	Label    string
+	When     string `json:",omitempty"`
 	Workflow string
 	Enabled  *bool
 }
@@ -32,6 +33,12 @@ type policy struct {
 	Attempts int `yaml:"max_attempts"`
 }
 type scope struct {
+	Provider     string   `json:",omitempty"`
+	Sources      []source `json:",omitempty"`
+	Poll         string   `json:",omitempty"`
+	RepositoryID int      `yaml:"repository_id" json:",omitempty"`
+
+	Board      *githubBoard `json:",omitempty"`
 	Owner      actor
 	Trusted    []int `yaml:"trusted_reviewers"`
 	Rules      map[string]eventRule
@@ -62,6 +69,15 @@ type route struct {
 	RetainHours               int
 }
 
+func (r route) supportsImplementation() bool {
+	switch r.codeProvider() {
+	case "gitlab":
+		return true
+	case "github":
+		return r.Flows["review"].Sandbox == "read-only" && r.Text["review"] != ""
+	}
+	return r.Tracker == "fixture"
+}
 func (r route) key() string    { return r.Root + "|" + r.ID }
 func (r route) digest() string { b, _ := json.Marshal(r); return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func (p *policy) apply(q policy) {
@@ -88,6 +104,9 @@ func (p *policy) apply(q policy) {
 	}
 }
 func (r *route) overlay(s scope, level string) {
+	if s.Board != nil {
+		r.Board = s.Board
+	}
 	r.mergeRules(s)
 	r.policy.apply(s.policy)
 	if s.Base != "" {
@@ -95,6 +114,17 @@ func (r *route) overlay(s scope, level string) {
 	}
 	if s.Max > 0 {
 		r.Limits[level] = s.Max
+	}
+	if s.Poll != "" {
+		r.Poll = s.Poll
+	}
+	if s.RepositoryID != 0 {
+		r.RepositoryID = s.RepositoryID
+	}
+	if s.Sources != nil || s.Provider != "" || s.Tracker != "" {
+		r.Provider = s.Provider
+		r.Sources = append([]source(nil), s.Sources...)
+		r.Tracker = ""
 	}
 	if s.Tracker != "" {
 		r.Tracker = s.Tracker
@@ -116,6 +146,9 @@ func (r *route) overlay(s scope, level string) {
 	}
 	for k, v := range s.Triggers {
 		t := r.Triggers[k]
+		if v.When != "" {
+			t.When = v.When
+		}
 		if v.Label != "" {
 			t.Label = v.Label
 		}
@@ -158,6 +191,7 @@ func factoryRoutes(root string) ([]route, error) {
 		}
 	}
 	var out []route
+	areas := map[string]bool{}
 	for _, p := range s.M.Projects {
 		pr, explicit := c.Projects[p.ID]
 		r := route{Root: root, Workspace: s.M.ID, ID: p.ID, Repo: s.path(p), Limits: map[string]int{root + "/" + p.ID: 1}, Flows: map[string]policy{}, Text: map[string]string{}, RetainHours: 24}
@@ -172,7 +206,7 @@ func factoryRoutes(root string) ([]route, error) {
 				groups = append(groups, g)
 			}
 		}
-		if !explicit && len(groups) == 0 && c.Tracker == "" {
+		if !explicit && len(groups) == 0 && c.Tracker == "" && c.Provider == "" && c.Sources == nil {
 			continue
 		}
 		if p.Remote() {
@@ -193,11 +227,14 @@ func factoryRoutes(root string) ([]route, error) {
 			r.overlay(c.Groups[g], root+"/group/"+g)
 		}
 		r.overlay(pr, root+"/"+p.ID)
-		if r.Tracker != "gitlab" && r.Tracker != "jira" && r.Tracker != "fixture" {
-			return nil, fmt.Errorf("%s: invalid tracker", p.ID)
+		if err := r.resolveSources(); err != nil {
+			return nil, fmt.Errorf("%s: %w", p.ID, err)
 		}
 		if r.Tracker != "fixture" && (r.Host == "" || strings.ContainsAny(r.Host, " /:@") || strings.HasPrefix(r.Host, "-")) {
-			return nil, errors.New("missing or invalid GitLab host")
+			return nil, errors.New("missing or invalid repository host")
+		}
+		if r.codeProvider() == "github" && r.Host != "github.com" {
+			return nil, errors.New("GitHub changes require github.com")
 		}
 		if r.Base != "" && r.Base != "main" {
 			return nil, errors.New("only main is supported")
@@ -218,6 +255,11 @@ func factoryRoutes(root string) ([]route, error) {
 				delete(r.Triggers, k)
 				continue
 			}
+			if t.When != "" {
+				if _, err := compileRule(eventRule{When: t.When}); err != nil {
+					return nil, err
+				}
+			}
 			if _, ok := r.Flows[t.Workflow]; !ok {
 				pol, text, e := r.loadWorkflow(t.Workflow, policy{}, false)
 				if e != nil {
@@ -226,15 +268,26 @@ func factoryRoutes(root string) ([]route, error) {
 				r.Flows[t.Workflow] = pol
 				r.Text[t.Workflow] = text
 			}
-			if r.Tracker != "gitlab" || t.Label == "" || r.Text[t.Workflow] == "" {
+			if (r.Tracker != "gitlab" && r.Tracker != "github") || t.Label == "" || r.Text[t.Workflow] == "" {
 				return nil, fmt.Errorf("%s: invalid trigger %s", p.ID, k)
 			}
+		}
+		if r.Board != nil && !r.validBoard(areas) {
+			return nil, errors.New("invalid private GitHub board route, duplicate area or unsafe workflow")
+		}
+		if r.Tracker == "github" && r.Board == nil && (r.RepositoryID <= 0 || r.Owner.ID <= 0 || r.Host != "github.com") {
+			return nil, errors.New("GitHub Issues requires pinned repository_id and owner")
 		}
 		if r.Tracker == "jira" && r.Prefix == "" {
 			return nil, errors.New("jira requires prefix")
 		}
 		if err := r.prepareRules(); err != nil {
 			return nil, err
+		}
+		for _, tr := range r.Triggers {
+			if (factoryJob{Flow: tr.Workflow}).implementation() && !r.supportsImplementation() {
+				return nil, errors.New("implementation needs a change source and GitHub needs a read-only review workflow")
+			}
 		}
 		out = append(out, r)
 	}

@@ -18,10 +18,15 @@ import (
 )
 
 type ticket struct {
+	Head                                    string
 	QAReady, Assigned, QAComment            bool
 	IID                                     int
 	Key, Title, State, Status, Parent, Type string
 	Labels                                  []string
+}
+type factoryPipeline struct {
+	ID          int
+	SHA, Status string
 }
 type mergeRequest struct {
 	Author             actor
@@ -36,8 +41,8 @@ type mergeRequest struct {
 	Project     int    `json:"source_project_id"`
 	Destination int    `json:"target_project_id"`
 	Reviewers   []struct{ Username string }
-	Pipeline    *struct{ SHA, Status string } `json:"head_pipeline"`
-	MergedAt    string                        `json:"merged_at"`
+	Pipeline    *factoryPipeline `json:"head_pipeline"`
+	MergedAt    string           `json:"merged_at"`
 }
 
 func provider(ctx context.Context, dir string, dst any, cmd string, args ...string) error {
@@ -80,28 +85,51 @@ func (r route) ticket(ctx context.Context, id string) (t ticket, e error) {
 	if e = r.checkOrigin(); e != nil {
 		return
 	}
-	switch r.Tracker {
-	case "fixture":
-		if !regexp.MustCompile(`^TEST-[1-9][0-9]*$`).MatchString(id) {
-			return t, errors.New("expected TEST-N")
-		}
-		return ticket{Key: id, Title: "Synthetic test only", State: "opened"}, nil
-	case "jira":
-		if !regexp.MustCompile("^" + regexp.QuoteMeta(r.Prefix) + `-[1-9][0-9]*$`).MatchString(id) {
-			return t, errors.New("invalid Jira key")
-		}
-		e = provider(ctx, r.Repo, &t, filepath.Join(home(), ".local/bin/wh-factory-jira-read"), id)
-		if e == nil && t.Key != id {
-			e = errors.New("unexpected Jira key")
-		}
-	default:
-		if !regexp.MustCompile(`^[1-9][0-9]*$`).MatchString(id) {
-			return t, errors.New("expected issue number")
-		}
-		e = r.api(ctx, "/issues/"+id, &t)
-		if e == nil && strconv.Itoa(t.IID) != id {
-			e = errors.New("unexpected issue identity")
-		}
+	p, ok := providers[r.Tracker]
+	if !ok || p.get == nil {
+		return t, errors.New("no issue provider")
+	}
+	return p.get(ctx, r, id)
+}
+func ghGetTicket(ctx context.Context, r route, id string) (t ticket, e error) {
+	if r.Board != nil {
+		return r.boardTicket(ctx, id)
+	}
+	if !regexp.MustCompile(`^[1-9][0-9]*$`).MatchString(id) {
+		return t, errors.New("invalid issue number")
+	}
+	var x githubIssue
+	if err := r.githubRead(ctx, "/issues/"+id, &x); err != nil {
+		return t, err
+	}
+	if strconv.Itoa(x.Number) != id {
+		return t, errors.New("issue mismatch")
+	}
+	return r.githubTicket(ctx, x)
+}
+func fixtureGetTicket(ctx context.Context, r route, id string) (t ticket, e error) {
+	if !regexp.MustCompile(`^TEST-[1-9][0-9]*$`).MatchString(id) {
+		return t, errors.New("expected TEST-N")
+	}
+	return ticket{Key: id, Title: "Synthetic test only", State: "opened"}, nil
+}
+func jiraGetTicket(ctx context.Context, r route, id string) (t ticket, e error) {
+	if !regexp.MustCompile("^" + regexp.QuoteMeta(r.Prefix) + `-[1-9][0-9]*$`).MatchString(id) {
+		return t, errors.New("invalid Jira key")
+	}
+	t, e = jiraGet(ctx, id)
+	if e == nil && t.Key != id {
+		e = errors.New("unexpected Jira key")
+	}
+	return
+}
+func glGetTicket(ctx context.Context, r route, id string) (t ticket, e error) {
+	if !regexp.MustCompile(`^[1-9][0-9]*$`).MatchString(id) {
+		return t, errors.New("expected issue number")
+	}
+	e = r.api(ctx, "/issues/"+id, &t)
+	if e == nil && strconv.Itoa(t.IID) != id {
+		e = errors.New("unexpected issue identity")
 	}
 	return
 }
@@ -112,6 +140,21 @@ func (r route) eligible(t ticket) string {
 	flow := ""
 	for _, tr := range r.Triggers {
 		if slices.Contains(t.Labels, tr.Label) {
+			if tr.When != "" {
+				kind := "label.added"
+				field := "labels"
+				if r.Board != nil {
+					kind = "field.changed"
+					field = "Factory"
+				}
+				ok, err := r.evaluate(eventRule{When: tr.When}, activity{Provider: r.Tracker, Label: tr.Label, Status: t.Status, Field: field, Issue: t.Key}, "issue", t.Key, kind)
+				if err != nil {
+					return ""
+				}
+				if !ok {
+					continue
+				}
+			}
 			if flow != "" {
 				return ""
 			}
@@ -127,6 +170,20 @@ func (r route) scan(ctx context.Context) (map[string]string, error) {
 	if e := r.checkOrigin(); e != nil {
 		return nil, e
 	}
+	p := providers[r.Tracker]
+	if p.scan == nil {
+		return nil, errors.New("provider has no label selector")
+	}
+	return p.scan(ctx, r)
+}
+func ghScan(ctx context.Context, r route) (map[string]string, error) {
+	if r.Board == nil {
+		return r.githubScan(ctx)
+	}
+	_, m, err := r.boardItems(ctx)
+	return m, err
+}
+func glScan(ctx context.Context, r route) (map[string]string, error) {
 	m := map[string]string{}
 	for _, tr := range r.Triggers {
 		for page := 1; ; page++ {
@@ -189,6 +246,13 @@ func (q queue) observe(r route, m map[string]string, mode string) error {
 	return nil
 }
 func (r route) mr(ctx context.Context, n int) (m mergeRequest, e error) {
+	p := providers[r.codeProvider()]
+	if p.change == nil {
+		return m, errors.New("source cannot read changes")
+	}
+	return p.change(ctx, r, n)
+}
+func glChange(ctx context.Context, r route, n int) (m mergeRequest, e error) {
 	e = r.api(ctx, "/merge_requests/"+strconv.Itoa(n), &m)
 	return
 }

@@ -13,6 +13,7 @@ import (
 
 type eventRule struct {
 	Event, When, JQL string
+	Subject          string `json:",omitempty"`
 	Enabled          *bool
 	Action           ruleAction
 }
@@ -27,6 +28,7 @@ type actor struct {
 	Username string
 }
 type activity struct {
+	Provider, Before, Label, Field                string
 	ID                                            int
 	Kind, Body, Issue, URL, SHA, Decision, Status string
 	Author                                        actor
@@ -77,17 +79,14 @@ func (r *route) prepareRules() error {
 		if !model.ValidID(name) || r.Owner.ID <= 0 || r.Owner.Username == "" {
 			return errors.New("expected a named rule and pinned owner")
 		}
-		if !slices.Contains([]string{"gitlab.issue.comment.created", "gitlab.mr.comment.created", "gitlab.mr.review.submitted", "gitlab.mr.approved", "gitlab.issue.opened", "jira.entered"}, v.Event) {
-			return fmt.Errorf("unsupported event %q", v.Event)
-		}
-		if v.Event == "jira.entered" && (v.JQL == "" || r.Tracker != "jira") {
-			return errors.New("jira.entered requires a Jira route and JQL")
+		if err := r.validateEvent(v); err != nil {
+			return fmt.Errorf("rule %s: %w", name, err)
 		}
 		if _, e := compileRule(v); e != nil {
 			return fmt.Errorf("rule %s: %w", name, e)
 		}
 		a := v.Action
-		if a.RequireOwnerMR && !strings.HasPrefix(v.Event, "gitlab.mr.") {
+		if a.RequireOwnerMR && eventSubject(v) != "change" && !strings.HasPrefix(v.Event, "change.") && !strings.HasPrefix(v.Event, "review.") {
 			return fmt.Errorf("%s requires an MR event", name)
 		}
 		for _, flow := range a.Allowed {
@@ -123,13 +122,26 @@ func (r *route) prepareRules() error {
 var mentionRE = regexp.MustCompile(`@[a-zA-Z0-9_.-]+`)
 
 func (r route) matches(rule eventRule, a activity) (bool, error) {
-	if rule.Event != a.Kind || a.Imported {
+	kind := normalized(a.Kind)
+	subject := "issue"
+	id := a.Issue
+	if a.MR > 0 {
+		subject = "change"
+		id = fmt.Sprint(a.MR)
+	}
+	if normalized(rule.Event) != kind || a.Imported || eventSubject(rule) != "" && eventSubject(rule) != subject {
 		return false, nil
 	}
 	// Run expressions only inside the locally authorized actor boundary.
-	if a.Kind != "jira.entered" && a.Author.ID != r.Owner.ID && !slices.Contains(r.Trusted, a.Author.ID) {
+	if rule.JQL != "" && a.Kind != "jira.entered" {
 		return false, nil
 	}
+	if a.Kind != "jira.entered" && a.Kind != "ci.completed" && (a.Author.ID <= 0 || a.Author.ID != r.Owner.ID && !slices.Contains(r.Trusted, a.Author.ID)) {
+		return false, nil
+	}
+	return r.evaluate(rule, a, subject, id, kind)
+}
+func (r route) evaluate(rule eventRule, a activity, subject, id, kind string) (bool, error) {
 	var mentions = []string{}
 	for _, m := range mentionRE.FindAllString(a.Body, -1) {
 		mentions = append(mentions, strings.TrimRight(m[1:], "."))
@@ -139,7 +151,7 @@ func (r route) matches(rule eventRule, a activity) (bool, error) {
 	if e != nil {
 		return false, e
 	}
-	result, _, e := p.Eval(obj{"event": obj{"author": who(a.Author), "body": a.Body, "mentions": mentions, "issue": a.Issue, "mr": a.MR, "sha": a.SHA, "decision": a.Decision, "status": a.Status, "diff": a.Diff}, "owner": who(r.Owner), "trusted_reviewers": r.Trusted})
+	result, _, e := p.Eval(obj{"event": obj{"type": kind, "provider": a.Provider, "subject": obj{"type": subject, "id": id, "status": a.Status}, "before": obj{"status": a.Before}, "after": obj{"status": a.Status}, "label": a.Label, "field": a.Field, "author": who(a.Author), "body": a.Body, "mentions": mentions, "issue": a.Issue, "mr": a.MR, "sha": a.SHA, "decision": a.Decision, "status": a.Status, "diff": a.Diff}, "owner": who(r.Owner), "trusted_reviewers": r.Trusted})
 	if e != nil {
 		return false, e
 	}
