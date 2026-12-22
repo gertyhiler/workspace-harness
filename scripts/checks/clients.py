@@ -74,6 +74,22 @@ def check_load(proc):
         raise SystemExit(f"plugin load failed (exit {proc.returncode})")
 
 
+def check_opencode(requests, expected):
+    main = []
+    for body in requests:
+        request = json.loads(body)
+        messages = request["messages"]
+        users = [m["content"] for m in messages if m["role"] == "user"]
+        # The 1.x title generator also receives ping, but has no tools.
+        if request.get("tools") and users == ["ping"]:
+            main.append(sum(m["content"].count("[WH workspace]") for m in messages
+                            if m["role"] == "system"))
+        if body.count(b"[WH workspace]") > expected:
+            raise SystemExit("unexpected WH marker in OpenCode request")
+    if not main or any(count != expected for count in main):
+        raise SystemExit(f"expected {expected} WH markers in each main OpenCode prompt, got {main}")
+
+
 def probe(args, cwd, env, expected):
     bodies.clear()
     # The model stub deliberately rejects requests. Agent discovery must exit zero.
@@ -81,7 +97,9 @@ def probe(args, cwd, env, expected):
     check_load(proc)
     counts = [b.count(b"[WH workspace]") for b in bodies]
     print(args[0], cwd.name, "marker counts in local requests:", counts, flush=True)
-    if not counts or max(counts) != expected:
+    if args[0] == "opencode":
+        check_opencode(bodies, expected)
+    elif not counts or max(counts) != expected:
         raise SystemExit(f"expected a local request with a maximum of {expected} markers")
 
 
