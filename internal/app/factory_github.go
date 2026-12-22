@@ -104,6 +104,9 @@ func (r route) boardItems(ctx context.Context) (map[string]boardItem, map[string
 		if i.Content.Kind == "PullRequest" {
 			i.Content.State = i.Content.PRState
 		}
+		if i.Content.Kind == "PullRequest" && (i.Content.HeadRefOid == "" || i.Content.BaseRefName != r.Target) {
+			continue
+		}
 		if !r.accepts(i) {
 			continue
 		}
@@ -115,7 +118,7 @@ func (r route) boardItems(ctx context.Context) (map[string]boardItem, map[string
 	return items, m, nil
 }
 func (i boardItem) ticket() ticket {
-	return ticket{Key: i.ID, State: "opened", Status: i.Status.Name, Labels: []string{i.Factory.Name}, Title: ticketData(i.Content)}
+	return ticket{Head: i.Content.HeadRefOid, Key: i.ID, State: "opened", Status: i.Status.Name, Labels: []string{i.Factory.Name}, Title: ticketData(i.Content)}
 }
 func (r route) boardTicket(ctx context.Context, id string) (ticket, error) {
 	items, _, e := r.boardItems(ctx)
@@ -207,7 +210,18 @@ func reviewPass(j factoryJob) bool {
 	lines := strings.Split(strings.TrimSpace(j.Evidence), "\n")
 	return j.Implementer != "" && j.ReviewThread != "" && j.ReviewThread != j.Implementer && j.ReviewSHA != "" && lines[len(lines)-1] == "PASS "+j.ReviewSHA
 }
+func (r route) cardPass(j factoryJob, t ticket) bool {
+	lines := strings.Split(strings.TrimSpace(j.Evidence), "\n")
+	return j.CardHead != "" && t.Head == j.CardHead && r.eligible(t) == "review" && lines[len(lines)-1] == "PASS "+j.CardHead
+}
 func (q queue) finishBoard(ctx context.Context, r route, j *factoryJob) {
+	if j.Flow == "review" && j.CardHead != "" {
+		t, err := r.boardTicket(ctx, j.Issue)
+		if err != nil || !r.cardPass(*j, t) {
+			j.state("waiting_input", "verify standalone review verdict and current PR revision")
+			return
+		}
+	}
 	if !j.implementation() {
 		j.state("completed", "report ready")
 		return

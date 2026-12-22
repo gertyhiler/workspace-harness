@@ -1,6 +1,6 @@
 # Factory operator guide
 
-The [design and acceptance criteria](../spec/factory.md) extend beyond this local pilot. Use a separate scheduler per macOS or Linux host. Use the shared WH daemon or a foreground scheduler for tests. Normal WH hooks never launch it.
+The [design and acceptance criteria](../spec/factory.md) extend beyond this local pilot. Run a single scheduler per macOS or Linux host. Use the shared WH daemon or a foreground scheduler for tests. Normal WH hooks never launch it.
 
 ## Event contract
 
@@ -35,7 +35,7 @@ One issue authority per project. The code host and repository must match the Git
 | Source | Intake |
 |---|---|
 | GitLab | Issue labels, issue creation, reopening and closure, issue and MR comments, MR opening and closure, merge, approvals, grouped reviews and bound pipeline completion |
-| Jira | Manual issue lookup and JQL result entry via issue.entered |
+| Jira | Manual issue lookup and JQL result entry via issue.entered. Reject multiple matches and recheck before dispatch |
 | GitHub Projects | Owner board selection by Factory field, status feedback and exact-head independent PR review |
 | GitHub Issues | Private repositories with pinned repository_id and owner.id. Owner-created issues and owner-applied labels only. Fewer than 100 results and label history entries per issue. |
 | GitHub repository activity | Best-effort repository events for issues, comments, changes and reviews. Missing history stops processing. Bound PR checks can emit ci.completed. |
@@ -241,7 +241,7 @@ Inspect the source, rule, session, branch and model in status or inspect.
 Status includes the latest unmatched trusted event per route. A skipped event
 is not a failed task.
 
-## Private GitHub Projects pilot
+## Private GitHub Projects
 
 Use a personal private project owned by the authenticated GitHub CLI user. Only trusted operators should have write access. Each editor can authorize work. The pilot rejects public projects and boards over 100 items. Configure the following fields with exact names.
 
@@ -278,4 +278,4 @@ projects:
 
 Preview the project and worktree base before initialization. Configure the project in the same workspace file. Leave Implement sandbox and approval unset to inherit reviewed operator defaults. Keep Triage and Review read-only.
 
-Open issues must match the repository. Drafts route by area. PR cards support Review only. Done and archived cards are excluded. Pausing requests an interrupt on the next poll. External actions already performed remain in effect. Restore the same selection to resume. The implementation gate checks a non-draft same-repository PR, main target, local head, mergeability and successful reported checks. It runs a separate agent thread and verifies the verdict against the current SHA. This records agent review only. GitHub branch protection and maintainer approval still apply.
+Board projects use field selectors only. Standalone PR card Review requires a final PASS line with the current head SHA. An implementation additionally requires successful checks and a distinct reviewer thread. Open issues must match the repository. Drafts route by area. PR cards support Review only. Done and archived cards are excluded. Pausing requests an interrupt on the next poll. External actions already performed remain in effect. Restore the same selection to resume. The implementation gate checks a non-draft same-repository PR, main target, local head, mergeability and successful reported checks. It runs a separate agent thread and verifies the verdict against the current SHA. This records agent review only. GitHub branch protection and maintainer approval still apply.

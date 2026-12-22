@@ -227,9 +227,16 @@ func factoryCLI(args []string) error {
 		if err = r.identity(ctx); err != nil {
 			return err
 		}
-		a := activity{Author: r.Owner, Kind: "gitlab.mr.comment.created", MR: n, Body: opts["--comment"]}
+		providerName := r.codeProvider()
 		if opts["--issue"] != "" {
-			a.Kind = "gitlab.issue.comment.created"
+			providerName = r.Tracker
+		}
+		if providerName != "gitlab" && providerName != "github" {
+			return errors.New("source does not support comment preview")
+		}
+		a := activity{Provider: providerName, Author: r.Owner, Kind: "comment.created", MR: n, Body: opts["--comment"]}
+		if opts["--issue"] != "" {
+			a.Kind = "comment.created"
 			a.Issue = strconv.Itoa(n)
 			a.MR = 0
 		}
@@ -239,6 +246,9 @@ func factoryCLI(args []string) error {
 				return errors.New("expected author ID")
 			}
 			if id != r.Owner.ID {
+				if providerName != "gitlab" {
+					return errors.New("author lookup requires GitLab")
+				}
 				var author actor
 				if e = provider(ctx, r.Repo, &author, "glab", "api", "--hostname", r.Host, fmt.Sprintf("users/%d", id)); e != nil {
 					return e

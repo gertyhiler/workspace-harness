@@ -34,6 +34,12 @@ func (r route) issueFor(m mergeRequest) (string, error) {
 	return "", reject("missing issue binding")
 }
 
+func implementerThread(j factoryJob) string {
+	if j.implementation() && j.ReviewSHA != "" {
+		return j.Implementer
+	}
+	return j.Thread
+}
 func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 	run := j.Event
 	if run == nil {
@@ -59,7 +65,7 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 			j.MR = old.MR
 		}
 		if run.Session == "implementer" && j.Thread == "" && old.Path != "" && (old.implementation() || old.Event != nil && old.Event.Session == "implementer") {
-			j.Thread = old.Thread
+			j.Thread = implementerThread(old)
 			j.Path = old.Path
 			j.Branch = old.Branch
 		}

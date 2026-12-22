@@ -171,3 +171,73 @@ func jiraSearch(ctx context.Context, jql string) ([]ticket, error) {
 	}
 	return nil, jiraFailure
 }
+
+type querySearch func(context.Context, string) ([]ticket, error)
+
+func (r route) queryMatches(ctx context.Context, search querySearch) (map[string]string, error) {
+	matches := map[string]string{}
+	for name, rule := range r.Rules {
+		if rule.JQL == "" {
+			continue
+		}
+		items, e := search(ctx, rule.JQL)
+		if e != nil {
+			return nil, e
+		}
+		for _, t := range items {
+			if !strings.HasPrefix(t.Key, r.Prefix+"-") {
+				continue
+			}
+			ok, e := r.matches(rule, activity{Kind: "jira.entered", Provider: "jira", Issue: t.Key, Status: t.Status})
+			if e != nil {
+				return nil, e
+			}
+			if !ok {
+				continue
+			}
+			if prior := matches[t.Key]; prior != "" && prior != name {
+				return nil, errors.New("ambiguous Jira issue selection")
+			}
+			matches[t.Key] = name
+		}
+	}
+	return matches, nil
+}
+func (r route) stillSelected(ctx context.Context, j factoryJob, search querySearch) (bool, error) {
+	matches, e := r.queryMatches(ctx, search)
+	return e == nil && j.QueryRule != "" && matches[j.Issue] == j.QueryRule && r.Rules[j.QueryRule].Action.Workflow == j.Flow, e
+}
+func (q queue) syncQueries(ctx context.Context, r route, mode string, search querySearch) error {
+	matches, e := r.queryMatches(ctx, search)
+	if e != nil {
+		return e
+	}
+	before := map[string]map[string]bool{}
+	after := map[string]map[string]bool{}
+	prefix := "query:" + r.key() + ":"
+	for name, v := range r.Rules {
+		if v.JQL == "" {
+			continue
+		}
+		last := map[string]bool{}
+		if mode == "poll" && (json.Unmarshal([]byte(q.get(prefix+name)), &last) != nil || last == nil) {
+			return errors.New("missing JQL baseline")
+		}
+		before[name] = last
+		after[name] = map[string]bool{}
+	}
+	for id, name := range matches {
+		after[name][id] = true
+		if mode == "poll" && !before[name][id] {
+			if _, e = q.enqueueFrom(r, id, r.Rules[name].Action.Workflow, false, selection{}, name); e != nil {
+				return e
+			}
+		}
+	}
+	if mode != "preview" {
+		for name, items := range after {
+			q.set(prefix+name, ticketData(items))
+		}
+	}
+	return nil
+}

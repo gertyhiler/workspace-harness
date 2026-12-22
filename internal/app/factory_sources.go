@@ -207,14 +207,7 @@ func gitlabSync(ctx context.Context, q queue, r route, s source, mode string) er
 	return errors.Join(err, q.candidates(ctx, r, s, mode))
 }
 func jiraSync(ctx context.Context, q queue, r route, s source, mode string) error {
-	for name, rule := range r.Rules {
-		if rule.JQL != "" {
-			if e := q.jql(ctx, r, name, rule, mode); e != nil {
-				return e
-			}
-		}
-	}
-	return nil
+	return q.syncQueries(ctx, r, mode, jiraSearch)
 }
 func (r route) hasFeed() bool {
 	for _, v := range r.Rules {

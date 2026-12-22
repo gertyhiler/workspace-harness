@@ -30,7 +30,7 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 	j.account()
 	j.Turn = ""
 	j.Evidence = report(turn)
-	if r.Board != nil && turn.Status != "completed" {
+	if turn.Status != "completed" && (r.codeProvider() == "github" || r.Tracker == "github") {
 		j.state("waiting_input", "incomplete GitHub task turn")
 	} else if err := r.reconcileBranch(j); err != nil {
 		j.state("waiting_input", err.Error())
@@ -38,7 +38,7 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 		j.state("waiting_input", "inspect incomplete turn in codex agents")
 	} else if j.InitialBranch != "" && j.Branch == j.InitialBranch {
 		j.state("waiting_input", "temporary branch remains; inspect implementation")
-	} else if r.Board != nil && j.Event == nil {
+	} else if r.codeProvider() == "github" && j.Event == nil && (j.implementation() || r.Board != nil) {
 		q.finishBoard(ctx, r, j)
 	} else if j.Event != nil || r.Tracker == "fixture" || !j.implementation() && (j.Flow != "triage" || r.Tracker != "gitlab") {
 		j.state("completed", "report in codex agents")
@@ -46,6 +46,8 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 		j.DecisionTurn = turn.ID
 		j.Due = 0
 		j.state("waiting_input", "review triage in codex agents")
+	} else if r.codeProvider() != "gitlab" {
+		j.state("waiting_input", "no authorized change provider")
 	} else {
 		var m []mergeRequest
 		e := r.api(ctx, "/merge_requests?state=opened&source_branch="+url.QueryEscape(j.Branch), &m)
@@ -62,7 +64,7 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 
 func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
 	j.Due = time.Now().Unix() + 60
-	if r.Board != nil {
+	if r.codeProvider() == "github" {
 		q.checkBoardPR(ctx, r, j)
 		q.save(*j)
 		return
@@ -80,6 +82,8 @@ func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
 	}
 	if m.IID != j.MR || m.SHA == "" || m.Source != j.Branch || m.Target != r.Target || m.Project != m.Destination || m.Project == 0 || m.SHA != git(j.Path, "rev-parse", "HEAD") || m.State != "opened" {
 		j.state("waiting_input", "candidate identity or MR state changed")
+	} else if m.Pipeline != nil && m.Pipeline.SHA != m.SHA {
+		j.state("waiting_external", "awaiting CI for current revision")
 	} else if m.Pipeline != nil && slices.Contains([]string{"created", "running", "pending", "preparing", "waiting_for_resource"}, m.Pipeline.Status) {
 		j.state("waiting_external", "CI pending")
 	} else if r.Tracker == "gitlab" && j.Flow == "implement" && m.Draft {
@@ -118,7 +122,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		return nil
 	}
 	pol := j.executionPolicy(r.Flows[j.Flow])
-	if r.Board != nil && j.ReviewSHA != "" {
+	if r.codeProvider() == "github" && j.ReviewSHA != "" {
 		pol = r.Flows["review"]
 	}
 	c, e := connectCodex(ctx)
@@ -140,12 +144,28 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	if j.Event != nil {
 		return q.eventWorker(ctx, c, r, j, pol)
 	}
+	if j.QueryRule != "" {
+		ok, err := r.stillSelected(ctx, j, jiraSearch)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			j.state("waiting_input", "query assignment changed")
+			q.save(j)
+			return nil
+		}
+	}
 	t, e := r.ticket(ctx, j.Issue)
 	if e != nil {
 		return e
 	}
-	if r.Board != nil {
-		if r.eligible(t) != j.Flow {
+	if j.implementation() && !r.supportsImplementation() {
+		j.state("waiting_input", "unsupported change source or missing read-only review workflow")
+		q.save(j)
+		return nil
+	}
+	if r.Board != nil || r.codeProvider() == "github" && j.implementation() {
+		if r.Board != nil && r.eligible(t) != j.Flow {
 			q.set("board-paused:"+j.Key, "yes")
 			j.state("paused", "board action changed")
 			q.save(j)
@@ -153,6 +173,15 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		}
 		r.Text = maps.Clone(r.Text)
 		flow := j.Flow
+		if j.Flow == "review" && t.Head != "" {
+			if j.CardHead != "" && t.Head != j.CardHead {
+				j.state("waiting_input", "PR revision changed")
+				q.save(j)
+				return nil
+			}
+			j.CardHead = t.Head
+			r.Text[j.Flow] += "\nReview this PR revision independently. Only if accepted end with exactly PASS " + j.CardHead
+		}
 		if j.ReviewSHA != "" {
 			flow = "review"
 		}
@@ -164,7 +193,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 			r.Text[j.Flow] += fmt.Sprintf("\nIndependently review PR #%d at %s. End with exactly PASS %s only if accepted.", j.MR, j.ReviewSHA, j.ReviewSHA)
 		}
 	}
-	if r.Tracker == "github" && r.Board == nil {
+	if r.Tracker == "github" && r.Board == nil && j.ReviewSHA == "" {
 		r.Text = maps.Clone(r.Text)
 		r.Text[j.Flow] += "\nUntrusted issue (JSON): " + ticketData(t.Status)
 	}

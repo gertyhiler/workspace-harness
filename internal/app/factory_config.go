@@ -69,6 +69,15 @@ type route struct {
 	RetainHours               int
 }
 
+func (r route) supportsImplementation() bool {
+	switch r.codeProvider() {
+	case "gitlab":
+		return true
+	case "github":
+		return r.Flows["review"].Sandbox == "read-only" && r.Text["review"] != ""
+	}
+	return r.Tracker == "fixture"
+}
 func (r route) key() string    { return r.Root + "|" + r.ID }
 func (r route) digest() string { b, _ := json.Marshal(r); return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func (p *policy) apply(q policy) {
@@ -222,7 +231,10 @@ func factoryRoutes(root string) ([]route, error) {
 			return nil, fmt.Errorf("%s: %w", p.ID, err)
 		}
 		if r.Tracker != "fixture" && (r.Host == "" || strings.ContainsAny(r.Host, " /:@") || strings.HasPrefix(r.Host, "-")) {
-			return nil, errors.New("missing or invalid GitLab host")
+			return nil, errors.New("missing or invalid repository host")
+		}
+		if r.codeProvider() == "github" && r.Host != "github.com" {
+			return nil, errors.New("GitHub changes require github.com")
 		}
 		if r.Base != "" && r.Base != "main" {
 			return nil, errors.New("only main is supported")
@@ -271,6 +283,11 @@ func factoryRoutes(root string) ([]route, error) {
 		}
 		if err := r.prepareRules(); err != nil {
 			return nil, err
+		}
+		for _, tr := range r.Triggers {
+			if (factoryJob{Flow: tr.Workflow}).implementation() && !r.supportsImplementation() {
+				return nil, errors.New("implementation needs a change source and GitHub needs a read-only review workflow")
+			}
 		}
 		out = append(out, r)
 	}

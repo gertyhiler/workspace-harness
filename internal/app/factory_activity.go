@@ -38,17 +38,26 @@ func (r route) codeProvider() string {
 			return s.Provider
 		}
 	}
-	if r.Tracker == "github" {
-		return "github"
+	if len(r.Sources) == 0 {
+		return r.Tracker
 	}
-	return "gitlab"
+	return ""
 }
 func (r route) validateEvent(v eventRule) error {
 	kind := normalized(v.Event)
 	if !slices.Contains([]string{"", "issue", "change"}, v.Subject) {
 		return errors.New("unsupported subject")
 	}
+	if v.Action.Busy == "interrupt" && (v.Action.Command == "" || kind != "comment.created") {
+		return errors.New("interrupt requires an explicit owner command")
+	}
+	if (factoryJob{Flow: v.Action.Workflow}).implementation() && !r.supportsImplementation() {
+		return errors.New("unsupported implementation source")
+	}
 	if kind == "issue.entered" {
+		if v.Action.RequireApproval || v.Action.RequireOwnerMR || v.Action.Session != "" || v.Action.Reaction != "" || v.Action.Busy != "" || v.Subject == "change" {
+			return errors.New("JQL supports a named workflow only")
+		}
 		if v.JQL == "" || r.Tracker != "jira" || v.Action.Workflow == "" {
 			return errors.New("issue.entered requires Jira, JQL and workflow")
 		}

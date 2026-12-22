@@ -134,3 +134,77 @@ func TestIndependentSources(t *testing.T) {
 		t.Fatal("unreported failure or sibling blocked")
 	}
 }
+
+func TestQueryRecheckAndConflicts(t *testing.T) {
+	r := testRoute(t)
+	r.Tracker = "jira"
+	r.Prefix = "EX"
+	rule := eventRule{Event: "issue.entered", When: "true", JQL: "project = EX", Action: ruleAction{Workflow: "triage"}}
+	r.Rules = map[string]eventRule{"assigned": rule}
+	q, e := openQueueAt(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	ctx := context.Background()
+	var rows []ticket
+	search := func(context.Context, string) ([]ticket, error) { return rows, nil }
+	if e := q.syncQueries(ctx, r, "init", search); e != nil {
+		t.Fatal(e)
+	}
+	rows = []ticket{{Key: "EX-1"}}
+	r.Rules["other"] = rule
+	if e := q.syncQueries(ctx, r, "poll", search); e == nil || len(q.list()) != 0 {
+		t.Fatal("ambiguous dispatch")
+	}
+	delete(r.Rules, "other")
+	for range 2 {
+		if e := q.syncQueries(ctx, r, "poll", search); e != nil {
+			t.Fatal(e)
+		}
+	}
+	jobs := q.list()
+	if len(jobs) != 1 || jobs[0].QueryRule != "assigned" {
+		t.Fatal(jobs)
+	}
+	rows = nil
+	if ok, e := r.stillSelected(ctx, jobs[0], search); e != nil || ok {
+		t.Fatal("revoked assignment dispatched")
+	}
+	rule.Action.RequireApproval = true
+	if r.validateEvent(rule) == nil {
+		t.Fatal("ignored approval")
+	}
+}
+func TestHandoffAuthority(t *testing.T) {
+	r := route{scope: scope{Provider: "jira", Owner: actor{1, "user"}}}
+	if r.resolveSources() != nil || r.codeProvider() != "" || r.supportsImplementation() {
+		t.Fatal("implicit code access")
+	}
+	r = route{scope: scope{Provider: "github"}}
+	if r.resolveSources() != nil || r.supportsImplementation() {
+		t.Fatal("issues-only implementation")
+	}
+	if r.validateEvent(eventRule{Event: "comment.created", Action: ruleAction{Busy: "interrupt", Prompt: "stop"}}) == nil {
+		t.Fatal("implicit interrupt")
+	}
+	j := factoryJob{Flow: "implement", ReviewSHA: "abc", Thread: "reviewer", Implementer: "author"}
+	if implementerThread(j) != "author" {
+		t.Fatal("review thread used as writer")
+	}
+	r.Triggers = map[string]trigger{"review": {Label: "Review", Workflow: "review"}}
+	j = factoryJob{Flow: "review", CardHead: "abc", Evidence: "PASS abc"}
+	x := ticket{State: "opened", Head: "abc", Labels: []string{"Review"}}
+	if !r.cardPass(j, x) {
+		t.Fatal("valid review")
+	}
+	x.Head = "def"
+	if r.cardPass(j, x) {
+		t.Fatal("stale review")
+	}
+	x.Head = "abc"
+	j.Evidence = "NOT PASS abc"
+	if r.cardPass(j, x) {
+		t.Fatal("unverified report")
+	}
+}

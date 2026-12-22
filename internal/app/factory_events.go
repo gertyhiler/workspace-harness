@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 	"net/url"
@@ -105,7 +105,7 @@ func (r route) identity(ctx context.Context) error {
 	if e := r.checkOrigin(); e != nil {
 		return e
 	}
-	if r.codeProvider() == "github" {
+	if r.codeProvider() == "github" || r.Tracker == "github" {
 		return r.githubIdentity(ctx)
 	}
 	var me actor
@@ -220,48 +220,6 @@ func (q queue) events(ctx context.Context, r route, mode string) error {
 type rejected struct{ error }
 
 func reject(msg string) error { return rejected{errors.New(msg)} }
-
-func (q queue) jql(ctx context.Context, r route, name string, rule eventRule, mode string) error {
-	items, e := jiraSearch(ctx, rule.JQL)
-	if e != nil {
-		return e
-	}
-	key := "query:" + r.key() + ":" + name
-	last := map[string]bool{}
-	if mode == "poll" && json.Unmarshal([]byte(q.get(key)), &last) != nil {
-		return errors.New("missing JQL baseline")
-	}
-	now := map[string]bool{}
-	for _, t := range items {
-		if !strings.HasPrefix(t.Key, r.Prefix+"-") {
-			continue
-		}
-		a := activity{Kind: "jira.entered", Provider: "jira", Issue: t.Key, Status: t.Status}
-		ok, e := r.matches(rule, a)
-		if e != nil {
-			return e
-		}
-		if !ok {
-			continue
-		}
-		now[t.Key] = true
-		if mode == "poll" && !last[t.Key] {
-			if rule.Action.Workflow == "" {
-				return errors.New("JQL requires workflow")
-			}
-			if _, e = q.enqueue(r, t.Key, rule.Action.Workflow, false); e != nil {
-				return e
-			}
-		}
-	}
-	if mode != "preview" {
-		q.set(key, ticketData(now))
-	}
-	if mode != "poll" {
-		fmt.Println(r.ID, name, "JQL matches", len(now))
-	}
-	return nil
-}
 
 func (r route) notePath(a activity) string {
 	if a.MR > 0 {

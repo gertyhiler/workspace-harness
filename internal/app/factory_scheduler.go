@@ -349,7 +349,11 @@ func (q queue) statusScope(rs routes, asJSON, filter bool) {
 		sources := map[string]any{}
 		for _, r := range rs {
 			if len(r.Sources) > 0 {
-				sources[r.Workspace+"/"+r.ID] = obj{"sources": r.Sources, "skipped": q.get("skipped:" + r.key()), "cursor": q.get("events:" + r.key()), "checked": q.get("last-events:" + r.key())}
+				checked := map[string]string{}
+				for _, s := range subscriptions(routes{r.key(): r}, 30) {
+					checked[s.source.Provider] = q.get("checked:" + s.key())
+				}
+				sources[r.Workspace+"/"+r.ID] = obj{"last_poll": checked, "sources": r.Sources, "skipped": q.get("skipped:" + r.key()), "cursor": q.get("events:" + r.key()), "checked": q.get("last-events:" + r.key())}
 			}
 		}
 		fmt.Println(ticketData(obj{"running": q.active(), "jobs": js, "warnings": warnings, "sources": sources}))
