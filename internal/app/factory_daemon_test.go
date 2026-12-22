@@ -1,0 +1,54 @@
+package app
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestFactoryDaemon(t *testing.T) {
+	r := testRoute(t)
+	dir := filepath.Join(t.TempDir(), "queue")
+	u := daemonUnit{Kind: "factory", Slots: 1, Poll: 30}
+	if _, e := u.task(); e != nil {
+		t.Fatal(e)
+	}
+	q, e := openQueueAt(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	if e := factoryWorker(u, dir, func(queue) routes { return nil })(context.Background()); e == nil {
+		t.Fatal("empty queue started")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.Triggers = nil
+	worker := factoryWorker(u, dir, func(queue) routes { return routes{r.key(): r} })
+	done := make(chan error, 1)
+	go func() { done <- worker(ctx) }()
+	for n := 0; n < 100 && !q.active(); n++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !q.active() {
+		t.Fatal("missing factory heartbeat")
+	}
+	other, stop := context.WithCancel(context.Background())
+	stop()
+	if err := q.serveIn(other, routes{}, 1, 0, dir); err == nil {
+		t.Fatal("duplicate scheduler")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown")
+	}
+	if q.active() {
+		t.Fatal("stale queue heartbeat")
+	}
+}

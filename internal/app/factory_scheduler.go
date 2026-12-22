@@ -186,7 +186,10 @@ type resultEvent struct {
 }
 
 func (q queue) serve(parent context.Context, rs routes, cap, seconds int) error {
-	unlock, err := inputLock(factoryDir(), "scheduler")
+	return q.serveIn(parent, rs, cap, seconds, factoryDir())
+}
+func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir string) error {
+	unlock, err := inputLock(dir, "scheduler")
 	if err != nil {
 		return errors.New("Factory already running")
 	}
@@ -317,7 +320,9 @@ func (q queue) serve(parent context.Context, rs routes, cap, seconds int) error 
 						_ = q.action(j.Key, "pause")
 					}
 					j.Due = time.Now().Unix() + 4
-					j.state("running", reason)
+					if reason != "reconcile idle stream" || j.State != "waiting_input" {
+						j.state("running", reason)
+					}
 				} else if j.State == "running" {
 					j.account()
 					j.state("waiting_input", reason)

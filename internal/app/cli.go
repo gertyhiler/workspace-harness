@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const Version = "0.13.0"
+const Version = "0.14.0"
 
 type Options struct {
 	Cwd, Group, Rollback                        string
@@ -103,7 +103,7 @@ func Run(args []string) int {
 		return 0
 	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("wh " + Version + " · init ROOT | attach MAP ROOT | workspaces | factory --help | discover | scan | projects | add URL [--workspace ID] [--group ID] [--remote] | remove ID [--purge] [--apply] | completion fish | ph [all|PROJECT] | context [ID] [--startup] | resolve QUERY | suggestions | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nworktree enroll|sweep|watch|unwatch|report | pin|unpin PROJECT BRANCH | checkpoint PROJECT off|local|separate|task [--apply]\nworktree trust | add|remove PROJECT BRANCH | install|uninstall PROJECT [--apply]\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
+		fmt.Println("wh " + Version + " · daemon plan|run|status|install|remove | init ROOT | attach MAP ROOT | workspaces | factory --help | discover | scan | projects | add URL [--workspace ID] [--group ID] [--remote] | remove ID [--purge] [--apply] | completion fish | ph [all|PROJECT] | context [ID] [--startup] | resolve QUERY | suggestions | dependencies ID [--reverse]\nadapter install|remove CLIENT [--apply] | hook CLIENT\nworktree enroll|sweep|watch|unwatch|report | pin|unpin PROJECT BRANCH | checkpoint PROJECT off|local|separate|task [--apply]\nworktree trust | add|remove PROJECT BRANCH | install|uninstall PROJECT [--apply]\nsync [--dry-run|--rollback ID] | fingerprint DIR | launch CLIENT [args]\nclone URL ROOT | bootstrap [--apply] | refresh [ID] | doctor | schedule install|remove [--refresh] [--apply]\nmain [all|pin PATH...|install|remove] [--apply]\nOptions: --cwd PATH --group ID --json")
 		return 0
 	}
 	if len(args) == 2 && args[1] == "--help" && (args[0] == "add" || args[0] == "remove") {
@@ -187,12 +187,15 @@ func execute(o Options) Result {
 		return bad
 	}
 	if o.Startup && (a[0] != "context" || len(a) != 1) || o.Dry && !slices.Contains([]string{"worktree", "main", "sync", "adapter", "schedule", "bootstrap", "refresh"}, a[0]) ||
-		o.Apply && !slices.Contains([]string{"worktree", "main", "adapter", "schedule", "bootstrap", "refresh", "sync"}, a[0]) ||
+		o.Apply && !slices.Contains([]string{"daemon", "worktree", "main", "adapter", "schedule", "bootstrap", "refresh", "sync"}, a[0]) ||
 		o.Rollback != "" && a[0] != "sync" ||
 		o.Group != "" && !slices.Contains([]string{"projects", "resolve", "dependencies", "context"}, a[0]) ||
 		o.Reverse && a[0] != "dependencies" ||
 		o.Refresh && (a[0] != "schedule" || len(a) != 2 || a[1] != "install") {
 		return bad
+	}
+	if a[0] == "daemon" {
+		return daemonCommand(o)
 	}
 	if a[0] == "workspaces" {
 		if len(a) != 1 || o.Group != "" {

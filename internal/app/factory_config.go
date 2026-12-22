@@ -15,7 +15,8 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const pilotVersion = Version + "-factory.8"
+
+const pilotVersion = Version + "-factory.9"
 
 type trigger struct {
 	Label    string

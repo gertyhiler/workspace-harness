@@ -1,0 +1,31 @@
+package app
+
+import (
+	"context"
+	"errors"
+)
+
+// Use the same queue and ownership lock as the foreground scheduler.
+// Only initialized routes whose current policy matches local trust may run.
+func init() {
+	daemonExtensions["factory"] = func(u daemonUnit) (daemonWorker, error) {
+		return factoryWorker(u, factoryDir(), queue.discover), nil
+	}
+}
+func factoryWorker(u daemonUnit, dir string, discover func(queue) routes) daemonWorker {
+	return func(ctx context.Context) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		q, err := openQueueAt(dir)
+		if err != nil {
+			return err
+		}
+		defer q.Close()
+		rs := discover(q)
+		if len(rs) == 0 {
+			return errors.New("no initialized Factory routes")
+		}
+		return q.serveIn(ctx, rs, u.Slots, u.Poll, dir)
+	}
+}
