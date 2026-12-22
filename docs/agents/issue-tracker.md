@@ -1,3 +1,3 @@
 # Issue routing
 
-The intended public tracker is GitHub Issues in the WH repository. Until a remote is configured, work from the approved request and report results in chat. No remote tracker has been provisioned by this specification. Check origin and authorization before external writes. Preserve system-specific identifiers in private pilot work only. A branch name never establishes the current assignment.
+Track public work in GitHub Issues. A private project can also hold drafts. Keep draft text, private identifiers and pilot evidence out of public artifacts. Check the scope, target repository and acceptance criteria before starting. Only explicit workflow selection authorizes dispatch. A branch name or priority alone grants no authority.
