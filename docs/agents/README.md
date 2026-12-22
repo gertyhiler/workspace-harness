@@ -37,4 +37,4 @@ python3 -IB .agents/skills/processes/setup-workflows/scripts/audit.py --root .
 
 Inspect the source revisions before restoring into a trusted agent environment. Installed packages stay ignored. Before release audit the Go toolchain, probe roles and enforce candidate-specific Git checks. The design package does not establish a complete Project Harness rollout.
 
-Run the contributor skill `architecture-audit` only for an explicit architecture audit request. Follow [review](workflows/review.md) for normal changes. The CLI uses local Git. Database administration, Grafana and frontend checks require a matching task.
+Run the contributor skill `architecture-audit` only for an explicit architecture audit request. Follow [review](workflows/review.md) for normal changes. The CLI uses local Git and SQLite. Database administration, Grafana and frontend checks require a matching task.

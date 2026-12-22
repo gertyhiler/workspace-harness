@@ -2,6 +2,12 @@
 
 User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
 
+## [0.15.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.15.0) · 2026-12-22
+
+- Run the optional [Factory](docs/workflows/factory.md) in the WH daemon. One scheduler and database per user, with independent source polling and workspace, group and project limits.
+- Configure GitHub Projects, GitHub Issues, GitLab and Jira in the consumer workspace. Inspect effective settings with `wh factory plan`. Use CEL for normalized activity and selector conditions.
+- Existing maintenance-only installs retain their configuration. Private pilot users must migrate databases and trust offline before replacing the executable. Windows supports the CLI without Factory or daemon operation.
+
 ## [0.14.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.14.0) · 2026-12-22
 
 - Run existing main, scan and worktree schedules in one opt-in [user daemon](docs/workflows/daemon.md) on macOS and Linux.

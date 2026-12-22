@@ -5,6 +5,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -27,4 +28,18 @@ func inputLock(dir, id string) (func(), error) {
 		return nil, fmt.Errorf("input writer busy")
 	}
 	return func() { f.Close() }, nil
+}
+
+// Linux editors commonly create 0664 files. A manual template in a private
+// directory remains owner-only when there is no second link to the file.
+func privateTemplate(path string, f os.FileInfo) bool {
+	if f.Mode().Perm()&0002 != 0 {
+		return false
+	}
+	st := f.Sys().(*syscall.Stat_t)
+	if int(st.Uid) != os.Getuid() || st.Nlink != 1 {
+		return false
+	}
+	d, e := os.Lstat(filepath.Dir(path))
+	return e == nil && d.IsDir() && d.Mode().Perm()&0077 == 0 && int(d.Sys().(*syscall.Stat_t).Uid) == os.Getuid()
 }
