@@ -194,3 +194,43 @@ is not a failed task.
 ## User service
 
 Run `wh factory service install` once from a stable installed binary with no foreground scheduler. It creates a macOS LaunchAgent or enables a Linux systemd user unit. Use `wh factory service status` and `wh factory service remove` to inspect and uninstall. To switch back to foreground operation, remove the service and run `wh factory start`. Credentials remain with the local provider clients. Keep Codex available on the same host.
+
+## Private GitHub Projects pilot
+
+Use a personal private project owned by the authenticated GitHub CLI user. Only trusted operators should have write access. Each editor can authorize work. The pilot rejects public projects and boards over 100 items. Configure the following fields with exact names.
+
+- Area selects one repository. Use distinct areas for each route.
+- Factory is a single select with Triage, Implement, Review and Paused. Blank is idle. Only changes after initialization enqueue work. To repeat a completed action clear it for a full poll before selecting it again.
+- Status uses Todo, In Progress and Done. Implementation moves Todo to In Progress. The owner closes work after integration.
+- Result is a text field for progress, PR links and a short report. Review private reports before sharing.
+
+Use owner-only files. Replace the example IDs using the project and field listings. Create the three Markdown workflows locally. Tell the implementer to rename its temporary branch, push a task branch and open a PR against main. Forbid merge, publication and service changes. Give the reviewer a read-only workflow and require an independent check of the exact head.
+
+```yaml
+host: github.com
+worktree_base: main
+max_attempts: 6
+approval: on-request
+triggers:
+  triage: {label: Triage, workflow: triage}
+  implement: {label: Implement, workflow: implement}
+  review: {label: Review, workflow: review}
+workflows:
+  triage: {sandbox: read-only}
+  implement: {sandbox: workspace-write}
+  review: {sandbox: read-only}
+projects:
+  catalog:
+    tracker: github
+    repository: example/catalog
+    board:
+      id: PROJECT_ID
+      status: STATUS_FIELD_ID
+      active: IN_PROGRESS_OPTION_ID
+      result: RESULT_FIELD_ID
+      areas: [Catalog]
+```
+
+Preview both the project and worktree base before init. Run a separate foreground scheduler with an isolated WH_HOME when piloting a new binary. Pin the main checkouts in that environment. Never replace the currently running executable from a task branch.
+
+Open issues must match the repository. Drafts route by area. PR cards support Review only. Done and archived cards are excluded. Pausing requests an interrupt on the next poll. External actions already performed remain in effect. Restore the same selection to resume. The implementation gate checks a non-draft same-repository PR, main target, local head, mergeability and successful reported checks. It runs a separate agent thread and verifies the verdict against the current SHA. This records agent review only. GitHub branch protection and maintainer approval still apply.

@@ -66,7 +66,7 @@ func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64,
 			continue
 		}
 		if j.implementation() && slices.ContainsFunc(js, func(other factoryJob) bool {
-			return other.Route == j.Route && other.Issue == j.Issue && other.Flow == "triage" && other.State != "completed" && other.State != "cancelled"
+			return other.Route == j.Route && other.Issue == j.Issue && other.Flow == "triage" && other.State != "completed" && other.State != "cancelled" && !(r.Tracker == "github" && other.State == "paused")
 		}) {
 			continue
 		}
@@ -100,7 +100,13 @@ func (q queue) poll(ctx context.Context, rs routes) {
 		if len(r.Triggers) == 0 {
 			continue
 		}
-		m, e := r.scan(ctx)
+		var m map[string]string
+		var e error
+		if r.Tracker == "github" {
+			m, e = q.syncBoard(ctx, r)
+		} else {
+			m, e = r.scan(ctx)
+		}
 		if e == nil {
 			e = q.observe(r, m, "poll")
 		}
@@ -147,6 +153,13 @@ func (q queue) handle(j *factoryJob, r route) {
 		j.Seconds = 0
 		if a == "fresh" {
 			j.Tokens = 0
+		}
+		if a == "reopen" && r.Tracker == "github" {
+			j.ReviewSHA = ""
+			j.Implementer = ""
+			j.Thread = ""
+			j.Evidence = ""
+			j.MR = 0
 		}
 		if a == "reopen" {
 			j.Request = nil // A new label activation never inherits an old command.

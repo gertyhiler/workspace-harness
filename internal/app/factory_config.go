@@ -15,7 +15,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const pilotVersion = Version + "-factory.7"
+const pilotVersion = Version + "-factory.8"
 
 type trigger struct {
 	Label    string
@@ -32,6 +32,7 @@ type policy struct {
 	Attempts int `yaml:"max_attempts"`
 }
 type scope struct {
+	Board      *githubBoard `json:",omitempty"`
 	Owner      actor
 	Trusted    []int `yaml:"trusted_reviewers"`
 	Rules      map[string]eventRule
@@ -88,6 +89,9 @@ func (p *policy) apply(q policy) {
 	}
 }
 func (r *route) overlay(s scope, level string) {
+	if s.Board != nil {
+		r.Board = s.Board
+	}
 	r.mergeRules(s)
 	r.policy.apply(s.policy)
 	if s.Base != "" {
@@ -193,7 +197,11 @@ func factoryRoutes(root string) ([]route, error) {
 			r.overlay(c.Groups[g], root+"/group/"+g)
 		}
 		r.overlay(pr, root+"/"+p.ID)
-		if r.Tracker != "gitlab" && r.Tracker != "jira" && r.Tracker != "fixture" {
+		if r.Tracker == "github" {
+			if !r.validBoard() {
+				return nil, errors.New("invalid private GitHub board route")
+			}
+		} else if r.Tracker != "gitlab" && r.Tracker != "jira" && r.Tracker != "fixture" {
 			return nil, fmt.Errorf("%s: invalid tracker", p.ID)
 		}
 		if r.Tracker != "fixture" && (r.Host == "" || strings.ContainsAny(r.Host, " /:@") || strings.HasPrefix(r.Host, "-")) {
@@ -226,7 +234,7 @@ func factoryRoutes(root string) ([]route, error) {
 				r.Flows[t.Workflow] = pol
 				r.Text[t.Workflow] = text
 			}
-			if r.Tracker != "gitlab" || t.Label == "" || r.Text[t.Workflow] == "" {
+			if (r.Tracker != "gitlab" && r.Tracker != "github") || t.Label == "" || r.Text[t.Workflow] == "" {
 				return nil, fmt.Errorf("%s: invalid trigger %s", p.ID, k)
 			}
 		}

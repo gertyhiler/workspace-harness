@@ -81,6 +81,8 @@ func (r route) ticket(ctx context.Context, id string) (t ticket, e error) {
 		return
 	}
 	switch r.Tracker {
+	case "github":
+		return r.boardTicket(ctx, id)
 	case "fixture":
 		if !regexp.MustCompile(`^TEST-[1-9][0-9]*$`).MatchString(id) {
 			return t, errors.New("expected TEST-N")
@@ -126,6 +128,10 @@ func (r route) eligible(t ticket) string {
 func (r route) scan(ctx context.Context) (map[string]string, error) {
 	if e := r.checkOrigin(); e != nil {
 		return nil, e
+	}
+	if r.Tracker == "github" {
+		_, m, err := r.boardItems(ctx)
+		return m, err
 	}
 	m := map[string]string{}
 	for _, tr := range r.Triggers {

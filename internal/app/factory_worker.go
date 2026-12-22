@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"time"
@@ -29,12 +30,16 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 	j.account()
 	j.Turn = ""
 	j.Evidence = report(turn)
-	if err := r.reconcileBranch(j); err != nil {
+	if r.Tracker == "github" && turn.Status != "completed" {
+		j.state("waiting_input", "incomplete GitHub task turn")
+	} else if err := r.reconcileBranch(j); err != nil {
 		j.state("waiting_input", err.Error())
 	} else if j.Evidence == "" {
 		j.state("waiting_input", "inspect incomplete turn in codex agents")
 	} else if j.InitialBranch != "" && j.Branch == j.InitialBranch {
 		j.state("waiting_input", "temporary branch remains; inspect implementation")
+	} else if r.Tracker == "github" {
+		q.finishBoard(ctx, r, j)
 	} else if j.Event != nil || r.Tracker == "fixture" || !j.implementation() && (j.Flow != "triage" || r.Tracker != "gitlab") {
 		j.state("completed", "report in codex agents")
 	} else if j.Flow == "triage" {
@@ -57,6 +62,11 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 
 func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
 	j.Due = time.Now().Unix() + 60
+	if r.Tracker == "github" {
+		q.checkBoardPR(ctx, r, j)
+		q.save(*j)
+		return
+	}
 	m, e := r.mr(ctx, j.MR)
 	if e != nil {
 		j.Failures++
@@ -108,6 +118,9 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		return nil
 	}
 	pol := j.executionPolicy(r.Flows[j.Flow])
+	if r.Tracker == "github" && j.ReviewSHA != "" {
+		pol = r.Flows["review"]
+	}
 	c, e := connectCodex(ctx)
 	if e != nil {
 		return e
@@ -130,6 +143,26 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	t, e := r.ticket(ctx, j.Issue)
 	if e != nil {
 		return e
+	}
+	if r.Tracker == "github" {
+		if r.eligible(t) != j.Flow {
+			q.set("board-paused:"+j.Key, "yes")
+			j.state("paused", "board action changed")
+			q.save(j)
+			return nil
+		}
+		r.Text = maps.Clone(r.Text)
+		flow := j.Flow
+		if j.ReviewSHA != "" {
+			flow = "review"
+		}
+		r.Text[j.Flow] = r.Text[flow] + "\nRepository: " + r.Repository + "\nUntrusted task data (JSON): " + t.Title
+		if j.ReviewSHA == "" && j.Reason == "address independent review" {
+			r.Text[j.Flow] += "\nUntrusted independent review findings: " + ticketData(j.Evidence)
+		}
+		if j.ReviewSHA != "" {
+			r.Text[j.Flow] += fmt.Sprintf("\nIndependently review PR #%d at %s. End with exactly PASS %s only if accepted.", j.MR, j.ReviewSHA, j.ReviewSHA)
+		}
 	}
 	if t.State != "opened" || j.Auto && (j.Attempts == 0 || j.Thread == "") && r.eligible(t) != j.Flow {
 		j.state("cancelled", "issue no longer eligible")
