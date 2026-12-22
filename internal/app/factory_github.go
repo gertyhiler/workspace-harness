@@ -22,21 +22,28 @@ type boardItem struct {
 	Area, Factory, Status boardOption
 	Result                struct{ Text string }
 	Content               struct {
-		Kind                    string `json:"__typename"`
-		Title, Body, State, URL string
-		Repository              struct{ NameWithOwner string }
+		Kind                                                      string `json:"__typename"`
+		Title, Body, State, PRState, URL, HeadRefOid, BaseRefName string
+		Repository                                                struct{ NameWithOwner string }
 	}
 }
 
-func (r route) validBoard() bool {
+func (r route) validBoard(areas map[string]bool) bool {
 	b := r.Board
 	if b == nil || r.Host != "github.com" || r.Target != "" && r.Target != "main" || len(b.Areas) == 0 || b.ID == "" || b.Result == "" || b.Status == "" || b.Active == "" || len(r.Rules) > 0 {
 		return false
 	}
 	for _, f := range []string{"triage", "implement", "review"} {
-		if r.Triggers[f].Workflow != f || strings.ToLower(r.Triggers[f].Label) != f {
+		if r.Text[f] == "" || f != "implement" && r.Flows[f].Sandbox != "read-only" || r.Triggers[f].Workflow != f || strings.ToLower(r.Triggers[f].Label) != f {
 			return false
 		}
+	}
+	for _, area := range b.Areas {
+		k := b.ID + "\x00" + area
+		if strings.TrimSpace(area) == "" || areas[k] {
+			return false
+		}
+		areas[k] = true
 	}
 	return len(r.Triggers) == 3
 }
@@ -50,7 +57,7 @@ const boardQuery = `query($id:ID!){
  factory:fieldValueByName(name:"Factory"){...on ProjectV2ItemFieldSingleSelectValue{name}}
  status:fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}
  result:fieldValueByName(name:"Result"){...on ProjectV2ItemFieldTextValue{text}}
- content{__typename ...on Issue{title body state url repository{nameWithOwner}} ...on DraftIssue{title body} ...on PullRequest{title state url repository{nameWithOwner}}}
+ content{__typename ...on Issue{title body state url repository{nameWithOwner}} ...on DraftIssue{title body} ...on PullRequest{title prState:state url headRefOid baseRefName repository{nameWithOwner}}}
  }}}}}`
 
 func (r route) accepts(i boardItem) bool {
@@ -94,6 +101,9 @@ func (r route) boardItems(ctx context.Context) (map[string]boardItem, map[string
 	items := map[string]boardItem{}
 	m := map[string]string{}
 	for _, i := range n.Items.Nodes {
+		if i.Content.Kind == "PullRequest" {
+			i.Content.State = i.Content.PRState
+		}
 		if !r.accepts(i) {
 			continue
 		}
@@ -133,6 +143,9 @@ func (q queue) syncBoard(ctx context.Context, r route) (map[string]string, error
 		}
 		i, ok := items[j.Issue]
 		if !ok || m[j.Issue] != j.Flow {
+			if ok && i.Factory.Name == "Paused" && (j.State == "waiting_input" || j.State == "failed") {
+				q.set("board-paused:"+j.Key, "yes")
+			}
 			if j.Action == "" && (j.slot() || j.State == "queued" || j.State == "retrying" || j.State == "waiting_external") {
 				q.set("board-paused:"+j.Key, "yes")
 				if err := q.action(j.Key, "pause"); err != nil {
@@ -141,7 +154,7 @@ func (q queue) syncBoard(ctx context.Context, r route) (map[string]string, error
 			}
 			continue
 		}
-		if j.State == "paused" && j.Action == "" && q.get("board-paused:"+j.Key) == "yes" {
+		if j.Action == "" && j.Turn == "" && slices.Contains([]string{"paused", "waiting_input", "failed"}, j.State) && q.get("board-paused:"+j.Key) == "yes" {
 			if err := q.action(j.Key, "resume"); err != nil {
 				return nil, err
 			}
@@ -204,7 +217,7 @@ func (q queue) finishBoard(ctx context.Context, r route, j *factoryJob) {
 		j.Thread = j.Implementer
 		if !reviewPass(*j) {
 			j.ReviewSHA = ""
-			if j.Attempts < 4 {
+			if j.ReviewRounds < 2 && j.Attempts < 4 {
 				j.state("queued", "address independent review")
 				j.Due = 0
 			} else {
@@ -216,10 +229,12 @@ func (q queue) finishBoard(ctx context.Context, r route, j *factoryJob) {
 	q.checkBoardPR(ctx, r, j)
 }
 func (q queue) checkBoardPR(ctx context.Context, r route, j *factoryJob) {
+	j.AwaitPR = true
 	j.Due = time.Now().Unix() + 60
 	var p githubPR
 	err := provider(ctx, r.Repo, &p, "gh", "pr", "view", "--repo", "github.com/"+r.Repository, "--json", "number,state,headRefName,baseRefName,headRefOid,isDraft,isCrossRepository,statusCheckRollup,reviewDecision,mergeable", "--", j.Branch)
 	if err != nil || p.Number <= 0 || p.IsCrossRepository || p.State != "OPEN" || p.HeadRefName != j.Branch || p.BaseRefName != r.Target || p.HeadRefOid == "" || p.HeadRefOid != git(j.Path, "rev-parse", "HEAD") || j.MR != 0 && j.MR != p.Number {
+		j.AwaitPR = j.ReviewSHA != ""
 		j.state("waiting_input", "verify PR identity and local head")
 		return
 	}
@@ -234,6 +249,7 @@ func (q queue) checkBoardPR(ctx context.Context, r route, j *factoryJob) {
 			if c.Conclusion == "FAILURE" || c.State == "FAILURE" {
 				j.ReviewSHA = ""
 				if j.Attempts < 4 {
+					j.AwaitPR = false
 					j.state("queued", "fix CI failure")
 					j.Due = 0
 				} else {
@@ -244,10 +260,16 @@ func (q queue) checkBoardPR(ctx context.Context, r route, j *factoryJob) {
 		}
 		return
 	}
+	j.AwaitPR = false
 	if j.ReviewSHA == p.HeadRefOid && reviewPass(*j) {
 		j.state("completed", "green PR and independent agent review @ "+p.HeadRefOid)
 		return
 	}
+	if j.ReviewRounds >= 2 {
+		j.state("waiting_input", "independent review round limit")
+		return
+	}
+	j.ReviewRounds++
 	j.ReviewSHA = p.HeadRefOid
 	j.Implementer = j.Thread
 	j.Thread = ""

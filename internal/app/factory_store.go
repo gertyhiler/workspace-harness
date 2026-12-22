@@ -14,6 +14,8 @@ import (
 
 type factoryJob struct {
 	selection
+	ReviewRounds                                                                     int
+	AwaitPR                                                                          bool
 	ReviewSHA, Implementer, ReviewThread                                             string
 	InitialBranch, TreeID                                                            string
 	Request                                                                          *eventRun

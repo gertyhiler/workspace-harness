@@ -162,6 +162,7 @@ func factoryRoutes(root string) ([]route, error) {
 		}
 	}
 	var out []route
+	areas := map[string]bool{}
 	for _, p := range s.M.Projects {
 		pr, explicit := c.Projects[p.ID]
 		r := route{Root: root, Workspace: s.M.ID, ID: p.ID, Repo: s.path(p), Limits: map[string]int{root + "/" + p.ID: 1}, Flows: map[string]policy{}, Text: map[string]string{}, RetainHours: 24}
@@ -197,11 +198,7 @@ func factoryRoutes(root string) ([]route, error) {
 			r.overlay(c.Groups[g], root+"/group/"+g)
 		}
 		r.overlay(pr, root+"/"+p.ID)
-		if r.Tracker == "github" {
-			if !r.validBoard() {
-				return nil, errors.New("invalid private GitHub board route")
-			}
-		} else if r.Tracker != "gitlab" && r.Tracker != "jira" && r.Tracker != "fixture" {
+		if r.Tracker != "github" && r.Tracker != "gitlab" && r.Tracker != "jira" && r.Tracker != "fixture" {
 			return nil, fmt.Errorf("%s: invalid tracker", p.ID)
 		}
 		if r.Tracker != "fixture" && (r.Host == "" || strings.ContainsAny(r.Host, " /:@") || strings.HasPrefix(r.Host, "-")) {
@@ -237,6 +234,9 @@ func factoryRoutes(root string) ([]route, error) {
 			if (r.Tracker != "gitlab" && r.Tracker != "github") || t.Label == "" || r.Text[t.Workflow] == "" {
 				return nil, fmt.Errorf("%s: invalid trigger %s", p.ID, k)
 			}
+		}
+		if r.Tracker == "github" && !r.validBoard(areas) {
+			return nil, errors.New("invalid private GitHub board route, duplicate area or unsafe workflow")
 		}
 		if r.Tracker == "jira" && r.Prefix == "" {
 			return nil, errors.New("jira requires prefix")

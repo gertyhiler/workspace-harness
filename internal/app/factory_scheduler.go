@@ -136,6 +136,11 @@ func (q queue) handle(j *factoryJob, r route) {
 		if j.Turn != "" {
 			return
 		}
+		if r.Tracker == "github" && j.AwaitPR && a != "reopen" {
+			j.Due = 0
+			j.state("waiting_external", "recheck PR after pause")
+			break
+		}
 		if a == "fresh" {
 			j.Thread = ""
 		}
@@ -155,6 +160,8 @@ func (q queue) handle(j *factoryJob, r route) {
 			j.Tokens = 0
 		}
 		if a == "reopen" && r.Tracker == "github" {
+			j.ReviewRounds = 0
+			j.AwaitPR = false
 			j.ReviewSHA = ""
 			j.Implementer = ""
 			j.Thread = ""

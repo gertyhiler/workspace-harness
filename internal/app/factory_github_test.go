@@ -101,3 +101,52 @@ func TestBoardHandoff(t *testing.T) {
 		t.Fatal(j)
 	}
 }
+
+func TestBoardWaitResume(t *testing.T) {
+	r := testRoute(t)
+	r.Tracker = "github"
+	q, e := openQueue()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	for _, sha := range []string{"", "reviewed"} {
+		j := factoryJob{Key: "card", State: "waiting_external", AwaitPR: true, Thread: "author", ReviewSHA: sha, Attempts: 2}
+		for _, action := range []string{"pause", "resume"} {
+			j.Action = action
+			q.handle(&j, r)
+		}
+		if j.State != "waiting_external" || j.Thread != "author" || j.Attempts != 2 || j.ReviewSHA != sha {
+			t.Fatal(j)
+		}
+	}
+}
+func TestBoardConfig(t *testing.T) {
+	r := testRoute(t)
+	r.Host = "github.com"
+	r.Board = &githubBoard{ID: "project", Areas: []string{"area"}, Active: "active", Status: "status", Result: "result"}
+	r.Triggers = map[string]trigger{}
+	for _, f := range []string{"implement", "triage", "review"} {
+		r.Triggers[f] = trigger{Label: f, Workflow: f}
+		r.Text[f] = "prompt"
+		r.Flows[f] = policy{Sandbox: "read-only"}
+	}
+	areas := map[string]bool{}
+	if !r.validBoard(areas) || r.validBoard(areas) {
+		t.Fatal("expected unique area")
+	}
+	r.Board.Areas = []string{" "}
+	if r.validBoard(map[string]bool{}) {
+		t.Fatal("empty area")
+	}
+	r.Board.Areas = []string{"area"}
+	r.Flows["review"] = policy{Sandbox: "workspace-write"}
+	if r.validBoard(map[string]bool{}) {
+		t.Fatal("writable review")
+	}
+	r.Flows["review"] = policy{Sandbox: "read-only"}
+	delete(r.Triggers, "review")
+	if r.validBoard(map[string]bool{}) {
+		t.Fatal("missing review")
+	}
+}

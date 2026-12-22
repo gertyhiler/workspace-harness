@@ -51,6 +51,18 @@ func (q queue) discover() routes {
 			rs[r.key()] = r
 		}
 	}
+	areas := map[string]bool{}
+	for _, r := range rs {
+		if r.Tracker == "github" && !r.validBoard(areas) {
+			fmt.Fprintln(os.Stderr, "Conflicting GitHub board routes, disabling GitHub dispatch")
+			for key, x := range rs {
+				if x.Tracker == "github" {
+					delete(rs, key)
+				}
+			}
+			break
+		}
+	}
 	return rs
 }
 func factoryCLI(args []string) error {
