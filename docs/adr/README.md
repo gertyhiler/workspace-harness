@@ -10,3 +10,4 @@ Accepted direction and proposed implementation details have different status. Re
 - [0006 · Trust stays local](0006.md)
 - [0007 · Human-owned map, assisted onboarding](0007.md)
 - [0008 · One user daemon per host](0008.md)
+- [0009 · Event-driven Factory](0009.md)
