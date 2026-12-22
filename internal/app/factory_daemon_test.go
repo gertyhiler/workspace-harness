@@ -62,8 +62,36 @@ func TestDaemonQueueIsolation(t *testing.T) {
 	if _, err := (daemonUnit{Kind: "factory-github", Slots: 2, Poll: 30}).task(); err != nil {
 		t.Fatal(err)
 	}
+	for _, home := range []string{"./test", t.TempDir()} {
+		t.Setenv("WH_HOME", home)
+		if factoryDir() == queueDir("config.yaml") {
+			t.Fatal("cross-profile access")
+		}
+		if factoryService("status") == nil {
+			t.Fatal("shared service accepted")
+		}
+	}
 	t.Setenv("WH_HOME", t.TempDir())
 	if _, err := (daemonUnit{Kind: "factory-github", Slots: 2, Poll: 30}).task(); err == nil {
 		t.Fatal("ambiguous home")
+	}
+}
+
+func TestFactoryFailureContained(t *testing.T) {
+	if runFactoryTask(func() error { panic("sensitive") }) != errFactoryFailure {
+		t.Fatal("task failure not contained")
+	}
+	dir := t.TempDir()
+	q, e := openQueueAt(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	if _, err := q.Exec("DROP TABLE meta; CREATE TABLE meta (id TEXT PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	f := factoryWorker(daemonUnit{Slots: 1, Poll: 30}, dir, func(q queue) routes { q.get("trust"); return nil })
+	if err := f(context.Background()); err != errFactoryFailure {
+		t.Fatal(err)
 	}
 }

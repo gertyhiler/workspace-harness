@@ -32,6 +32,9 @@ func serviceJob(platform, base, exe string) job {
 	return j
 }
 func factoryService(op string) error {
+	if factorySettingsFile() == "github.yaml" {
+		return errors.New("use the factory-github unit with wh daemon")
+	}
 	receipt := filepath.Join(factoryDir(), "service.json")
 	if op == "status" {
 		fmt.Println("installed =", exists(receipt))

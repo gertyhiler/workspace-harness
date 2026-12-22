@@ -44,7 +44,7 @@ type queue struct{ *sql.DB }
 
 func factoryDir() string { return queueDir(factorySettingsFile()) }
 func queueDir(file string) string {
-	if file == "github.yaml" && os.Getenv("WH_HOME") == "" {
+	if file == "github.yaml" {
 		return filepath.Join(location("state"), "factory-github")
 	}
 	return filepath.Join(location("state"), "factory")
