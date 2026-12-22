@@ -52,7 +52,7 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 	// Prefer the durable binding from a previous implementation.
 	for i := len(js) - 1; i >= 0; i-- {
 		old := js[i]
-		if old.Route != j.Route || old.Policy != j.Policy || old.Cleaned || old.Key == j.Key || old.Thread == "" || old.Flow == "triage" {
+		if old.Route != j.Route || old.Policy != j.Policy || old.Cleaned || old.Key == j.Key || implementerThread(old) == "" || old.Flow == "triage" {
 			continue
 		}
 		if j.MR != 0 && old.MR != j.MR || j.MR == 0 && old.Issue != j.Issue {

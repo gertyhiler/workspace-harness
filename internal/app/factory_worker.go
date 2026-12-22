@@ -123,6 +123,11 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	}
 	pol := j.executionPolicy(r.Flows[j.Flow])
 	if r.codeProvider() == "github" && j.ReviewSHA != "" {
+		if !j.AwaitPR && j.Thread != "" && j.Thread == j.Implementer {
+			j.state("waiting_input", "independent review requires a separate thread")
+			q.save(j)
+			return nil
+		}
 		pol = r.Flows["review"]
 	}
 	c, e := connectCodex(ctx)

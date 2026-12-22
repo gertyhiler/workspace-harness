@@ -107,6 +107,7 @@ func (q queue) handle(j *factoryJob, r route) {
 			break
 		}
 		if a == "fresh" {
+			j.CardHead = ""
 			j.Thread = ""
 		}
 		if a == "reopen" && j.Cleaned {
@@ -124,7 +125,9 @@ func (q queue) handle(j *factoryJob, r route) {
 		if a == "fresh" {
 			j.Tokens = 0
 		}
-		if a == "reopen" && r.Board != nil {
+		if a == "reopen" && (r.Tracker == "github" || r.codeProvider() == "github" || r.Board != nil) {
+			j.CardHead = ""
+			j.ReviewThread = ""
 			j.ReviewRounds = 0
 			j.AwaitPR = false
 			j.ReviewSHA = ""

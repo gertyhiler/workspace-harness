@@ -150,3 +150,32 @@ func TestBoardConfig(t *testing.T) {
 		t.Fatal("missing review")
 	}
 }
+
+func TestGitHubReactivation(t *testing.T) {
+	r := testRoute(t)
+	r.Tracker = "github"
+	r.Sources = nil
+	q, e := openQueue()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	j := factoryJob{Key: "issue", Action: "reopen", Flow: "implement", Thread: "author", Implementer: "author", ReviewThread: "reviewer", ReviewSHA: "old", ReviewRounds: 1, MR: 4, AwaitPR: true, Evidence: "PASS old"}
+	q.handle(&j, r)
+	if j.State != "queued" || j.Thread != "" || j.Implementer != "" || j.ReviewThread != "" || j.ReviewSHA != "" || j.ReviewRounds != 0 || j.MR != 0 || j.AwaitPR || j.Evidence != "" {
+		t.Fatal(j)
+	}
+	r.Board = &githubBoard{}
+	for _, a := range []string{"reopen", "fresh"} {
+		j = factoryJob{Key: "card", Flow: "review", Action: a, CardHead: "old", Thread: "reviewer"}
+		q.handle(&j, r)
+		if j.State != "queued" || j.CardHead != "" || j.Thread != "" {
+			t.Fatal(j)
+		}
+	}
+	j = factoryJob{Key: "issue2", Flow: "implement", ReviewSHA: "current", Implementer: "author", Thread: "reviewer", Action: "fresh"}
+	q.handle(&j, r)
+	if j.Thread != "" || implementerThread(j) != "author" || j.ReviewSHA != "current" {
+		t.Fatal(j)
+	}
+}
