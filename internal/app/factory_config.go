@@ -133,6 +133,14 @@ func (r *route) overlay(s scope, level string) {
 	}
 }
 
+// Keep a private board pilot invisible to older schedulers on the same host.
+func factorySettingsFile() string {
+	if os.Getenv("WH_FACTORY_PROFILE") == "github" {
+		return "github.yaml"
+	}
+	return "config.yaml"
+}
+
 func factoryRoutes(root string) ([]route, error) {
 	s, err := openSession(root)
 	if err != nil {
@@ -141,7 +149,7 @@ func factoryRoutes(root string) ([]route, error) {
 	if !same(root, s.Root) {
 		return nil, errors.New("workspace binding changed")
 	}
-	raw, err := readFactoryFile(root, "config.yaml", false)
+	raw, err := readFactoryFile(root, factorySettingsFile(), false)
 	if err != nil {
 		return nil, err
 	}

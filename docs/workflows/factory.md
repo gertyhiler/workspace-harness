@@ -231,6 +231,6 @@ projects:
       areas: [Catalog]
 ```
 
-Preview both the project and worktree base before init. Run a separate foreground scheduler with an isolated WH_HOME when piloting a new binary. Pin the main checkouts in that environment. Never replace the currently running executable from a task branch.
+Preview both the project and worktree base before init. Run a separate foreground scheduler with an isolated WH_HOME when piloting a new binary. Pin the main checkouts in that environment. To coexist with older schedulers, set `WH_FACTORY_PROFILE=github` consistently for preview, init, start and status. This selects `.factory/github.yaml` instead of `.factory/config.yaml` and keeps the same workflows directory. Never replace the currently running executable from a task branch.
 
 Open issues must match the repository. Drafts route by area. PR cards support Review only. Done and archived cards are excluded. Pausing requests an interrupt on the next poll. External actions already performed remain in effect. Restore the same selection to resume. The implementation gate checks a non-draft same-repository PR, main target, local head, mergeability and successful reported checks. It runs a separate agent thread and verifies the verdict against the current SHA. This records agent review only. GitHub branch protection and maintainer approval still apply.

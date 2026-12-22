@@ -35,7 +35,7 @@ func (q queue) discover() routes {
 			continue
 		}
 		root := item["root"].(string)
-		if !exists(filepath.Join(root, ".factory", "config.yaml")) {
+		if !exists(filepath.Join(root, ".factory", factorySettingsFile())) {
 			continue
 		}
 		rr, e := factoryRoutes(root)

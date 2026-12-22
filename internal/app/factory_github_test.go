@@ -150,3 +150,23 @@ func TestBoardConfig(t *testing.T) {
 		t.Fatal("missing review")
 	}
 }
+
+func TestBoardSettingsIsolation(t *testing.T) {
+	t.Setenv("WH_FACTORY_PROFILE", "")
+	r := testRoute(t)
+	t.Setenv("WH_FACTORY_PROFILE", "github")
+	if _, err := factoryRoutes(r.Root); err == nil {
+		t.Fatal("profile inherited the default settings")
+	}
+	dir := filepath.Join(r.Root, ".factory")
+	if err := os.Rename(filepath.Join(dir, "config.yaml"), filepath.Join(dir, "github.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := factoryRoutes(r.Root); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WH_FACTORY_PROFILE", "")
+	if _, err := factoryRoutes(r.Root); err == nil {
+		t.Fatal("default scheduler discovered private profile")
+	}
+}
