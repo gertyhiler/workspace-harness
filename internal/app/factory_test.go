@@ -16,6 +16,7 @@ func testRoute(t *testing.T) route {
 	root := fixture(t)
 	write(t, filepath.Join(root, ".factory/config.yaml"), `
 max_agents: 3
+steps: {delivery: {kind: author}, triage: {kind: intake}}
 branch: {template: 'issue-{key}', pattern: '(?:^|/)issue-([1-9][0-9]*)\b', sources: [branch]}
 feedback: 'Review: Changes required'
 gates:

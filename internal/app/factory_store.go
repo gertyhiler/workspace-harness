@@ -13,9 +13,10 @@ import (
 )
 
 type factoryJob struct {
-	CI        *ciRun `json:",omitempty"`
-	CardHead  string `json:",omitempty"`
-	QueryRule string `json:",omitempty"`
+	Previous  json.RawMessage `json:"CI,omitempty"`
+	Run       *processRun     `json:",omitempty"`
+	CardHead  string          `json:",omitempty"`
+	QueryRule string          `json:",omitempty"`
 	selection
 	ReviewRounds                                                                     int
 	AwaitPR                                                                          bool
@@ -137,7 +138,7 @@ func (q queue) enqueue(r route, id, flow string, auto bool) (string, error) {
 }
 
 func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection) (string, error) {
-	if (factoryJob{Flow: flow}).implementation() && !r.supportsImplementation() {
+	if r.author(flow) && !r.supportsImplementation() {
 		return "", errors.New("unsupported implementation handoff")
 	}
 	if auto && r.Text[flow] == "" {
@@ -146,6 +147,32 @@ func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection
 	key := r.Workspace + "/" + r.ID + "/" + id + "/" + flow
 	if choice.CandidateMR > 0 {
 		key += fmt.Sprintf("/mr-%d/%s", choice.CandidateMR, choice.CandidateSHA)
+	}
+	if !auto && r.Steps[flow].Kind == "verdict" {
+		base := key
+		count := 0
+		for _, old := range q.list() {
+			if old.Key != base && !strings.HasPrefix(old.Key, base+"/attempt-") {
+				continue
+			}
+			if old.Route != r.key() || old.Policy != r.digest() {
+				return "", errors.New("prior assessment policy changed")
+			}
+			if old.Action != "" || old.Turn != "" || old.Run != nil && old.Run.Publishing || old.State != "completed" && old.State != "failed" && old.State != "waiting_input" && old.State != "cancelled" {
+				return old.Key, nil
+			}
+			count++
+		}
+		if count > 0 {
+			key = fmt.Sprintf("%s/attempt-%d", base, count+1)
+		}
+	}
+	if auto && r.author(flow) {
+		for _, other := range q.list() {
+			if other.Key != key && other.Route == r.key() && other.Issue == id && other.Run != nil && other.Run.Returning && other.State != "completed" && other.State != "cancelled" && other.State != "withdrawn" {
+				return other.Key, nil
+			}
+		}
 	}
 	now := time.Now().Unix()
 	j := factoryJob{selection: choice, Key: key, Issue: id, Flow: flow, Auto: auto, Route: r.key(), Created: now, Policy: r.digest()}
@@ -160,7 +187,9 @@ func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection
 	}
 	wantsMR := strings.Contains(r.Text[flow], "{mr.iid}")
 	wantsSHA := strings.Contains(r.Text[flow], "{mr.sha}")
-	if r.staged() && flow == "check-release" {
+	if k := r.Steps[flow].Kind; k == "deploy" || k == "notify" || k == "handoff" {
+		return "", errors.New("protected transition")
+	} else if k == "verdict" {
 		wantsMR, wantsSHA = true, true
 	}
 	if wantsMR != wantsSHA || wantsMR != (choice.CandidateMR > 0) {

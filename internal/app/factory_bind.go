@@ -40,7 +40,7 @@ func (r route) issueFor(m mergeRequest) (string, error) {
 }
 
 func implementerThread(j factoryJob) string {
-	if j.implementation() && j.ReviewSHA != "" {
+	if j.Implementer != "" {
 		return j.Implementer
 	}
 	return j.Thread
@@ -57,7 +57,7 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 	// Prefer the durable binding from a previous implementation.
 	for i := len(js) - 1; i >= 0; i-- {
 		old := js[i]
-		if old.Route != j.Route || old.Policy != j.Policy || old.Cleaned || old.Key == j.Key || implementerThread(old) == "" || old.Flow == "triage" {
+		if old.Route != j.Route || old.Policy != j.Policy || old.Cleaned || old.Key == j.Key || implementerThread(old) == "" || r.intake(old.Flow) {
 			continue
 		}
 		if j.MR != 0 && old.MR != j.MR || j.MR == 0 && old.Issue != j.Issue {
@@ -69,7 +69,7 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 		if j.MR == 0 && old.MR > 0 && run.Session == "implementer" {
 			j.MR = old.MR
 		}
-		if run.Session == "implementer" && j.Thread == "" && old.Path != "" && (old.implementation() || old.Event != nil && old.Event.Session == "implementer") {
+		if run.Session == "implementer" && j.Thread == "" && old.Path != "" && (r.author(old.Flow) || old.Event != nil && old.Event.Session == "implementer") {
 			j.Thread = implementerThread(old)
 			j.Path = old.Path
 			j.Branch = old.Branch
@@ -106,17 +106,6 @@ func (q queue) bind(ctx context.Context, r route, j *factoryJob) error {
 		j.Branch = m.Source
 		run.Source.SHA = m.SHA
 		run.Source.URL = m.URL
-		if run.Source.Kind == "ci.completed" {
-			if r.codeProvider() == "github" {
-				m.Pipeline, e = r.ghChecks(ctx, m)
-				if e != nil {
-					return e
-				}
-			}
-			if m.Pipeline == nil || m.Pipeline.ID != run.Source.ID || m.Pipeline.SHA != j.Base || m.Pipeline.Status != run.Source.Status {
-				return reject("pipeline changed")
-			}
-		}
 		if run.RequireApproval {
 			if m.Draft {
 				return reject("MR is a draft")
@@ -214,8 +203,14 @@ func (q queue) eventWorker(ctx context.Context, c *codexClient, r route, j facto
 			return errors.New("implementer directory changed")
 		}
 	}
-	if r.staged() && j.MR > 0 && (j.Flow == "check-release" || j.Flow == "command" && r.reviewReturn(j)) {
-		return q.enterLoop(ctx, r, &j)
+	if r.Rules[j.Event.Rule].Action.ReturnToDelivery && !r.reviewReturn(j) {
+		return reject("unverified review return")
+	}
+	if j.MR > 0 && (r.Steps[j.Flow].Kind == "verdict" || r.reviewReturn(j)) {
+		return q.startBound(ctx, r, &j)
+	}
+	if k := r.Steps[j.Flow].Kind; k != "" && k != "report" {
+		return errors.New("invalid event capability")
 	}
 	if j.Event.Interrupt && j.Event.Prompt == "" && j.Flow == "command" {
 		j.state("completed", "interrupt processed")

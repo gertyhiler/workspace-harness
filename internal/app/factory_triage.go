@@ -69,7 +69,7 @@ func (q queue) follow(ctx context.Context, r route, j *factoryJob) {
 		}
 		if delivery {
 			tr, err := r.selectIssue(t)
-			if err != nil || !(factoryJob{Flow: tr.Workflow}).implementation() {
+			if err != nil || !r.author(tr.Workflow) {
 				j.Reason = "delivery requires an unambiguous implementation selector"
 				return
 			}

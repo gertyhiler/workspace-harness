@@ -2,6 +2,12 @@
 
 User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
 
+## [0.19.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.19.0) · 2026-12-23
+
+- Breaking Factory change. Configure workflow capabilities and CEL transitions in private YAML. Drain 0.18 before [migration](docs/workflows/factory.md#process-migration). The former CI modes and reconciliation commands have been removed.
+- Persist verified workflow outcomes, independent verdicts and distinct candidate and deployment waits. Verify GitLab publication, reviewer handoff and optional Jira notification with provider reads.
+- Synthetic coverage includes repair, restart, cancellation and separate integration revisions. Production rollout and human acceptance remain operator decisions.
+
 ## [0.18.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.18.0) · 2026-12-23
 
 - **Breaking Factory change.** Before upgrading, stop scheduling and [migrate trusted routes](docs/workflows/factory.md#selector-migration). Legacy triggers and user JQL are rejected. Keep the previous binary for rollback.

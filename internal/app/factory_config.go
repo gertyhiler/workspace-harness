@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -37,11 +36,11 @@ type policy struct {
 }
 type scope struct {
 	issuePolicy  `yaml:",inline"`
-	CI           string   `yaml:"ci_handoff" json:",omitempty"`
-	Provider     string   `json:",omitempty"`
-	Sources      []source `json:",omitempty"`
-	Poll         string   `json:",omitempty"`
-	RepositoryID int      `yaml:"repository_id" json:",omitempty"`
+	Steps        map[string]processStep `json:",omitempty"`
+	Provider     string                 `json:",omitempty"`
+	Sources      []source               `json:",omitempty"`
+	Poll         string                 `json:",omitempty"`
+	RepositoryID int                    `yaml:"repository_id" json:",omitempty"`
 
 	Board      *githubBoard `json:",omitempty"`
 	Owner      actor
@@ -66,11 +65,13 @@ type settings struct {
 	Retain    *int `yaml:"retention_hours"`
 }
 type route struct {
-	compare   map[string]cel.Program
-	groupPath []string
-	since     time.Time
-	previous  map[string]string
-	programs  map[string]cel.Program
+	transitions map[string]processTransition
+	Transitions map[string]eventRule `json:",omitempty"`
+	compare     map[string]cel.Program
+	groupPath   []string
+	since       time.Time
+	previous    map[string]string
+	programs    map[string]cel.Program
 	scope
 	Root, ID, Workspace, Repo string
 	Limits                    map[string]int
@@ -84,7 +85,11 @@ func (r route) supportsImplementation() bool {
 	case "gitlab":
 		return true
 	case "github":
-		return r.Flows["review"].Sandbox == "read-only" && r.Text["review"] != ""
+		for k, v := range r.Steps {
+			if v.Kind == "verdict" && r.Flows[k].Sandbox == "read-only" {
+				return true
+			}
+		}
 	}
 	return r.Tracker == "fixture"
 }
@@ -114,8 +119,11 @@ func (p *policy) apply(q policy) {
 	}
 }
 func (r *route) overlay(s scope, level string) {
-	if s.CI != "" {
-		r.CI = s.CI
+	if r.Steps == nil {
+		r.Steps = map[string]processStep{}
+	}
+	for k, v := range s.Steps {
+		r.Steps[k] = v
 	}
 	if s.Board != nil {
 		r.Board = s.Board
@@ -288,6 +296,9 @@ func parseFactoryRoutes(root string, raw []byte) ([]route, error) {
 		if err := r.prepareSelectors(); err != nil {
 			return nil, fmt.Errorf("%s: %w", p.ID, err)
 		}
+		if err := r.prepareProcess(); err != nil {
+			return nil, err
+		}
 		if r.Board != nil && !r.validBoard(areas) {
 			return nil, errors.New("invalid private GitHub board route, duplicate area or unsafe workflow")
 		}
@@ -297,37 +308,11 @@ func parseFactoryRoutes(root string, raw []byte) ([]route, error) {
 		if r.Tracker == "jira" && r.Prefix == "" {
 			return nil, errors.New("jira requires prefix")
 		}
-		if r.CI != "" && !slices.ContainsFunc(r.Sources, func(s source) bool { return s.Provider == r.codeProvider() && slices.Contains(s.Resources, "ci") }) {
-			return nil, errors.New("ci_handoff requires a CI subscription on the code host")
-		}
-		switch r.CI {
-		case "", "owner":
-		case "review":
-			if r.codeProvider() != "github" || !r.supportsImplementation() {
-				return nil, errors.New("review CI handoff requires GitHub and read-only review")
-			}
-		case "check-release", "gated":
-			if r.codeProvider() != "gitlab" || r.Owner.ID <= 0 || r.Owner.Username == "" || r.Text[r.checkFlow()] == "" {
-				return nil, errors.New("check-release requires GitLab, owner and workflow")
-			}
-		default:
-			return nil, errors.New("unsupported ci_handoff")
-		}
-		if r.CI != "" {
-			for _, rule := range r.Rules {
-				if normalized(rule.Event) == "ci.completed" && (rule.Enabled == nil || *rule.Enabled) {
-					return nil, errors.New("ci.completed rules conflict with ci_handoff")
-				}
-			}
-		}
-		if err := r.validateStages(); err != nil {
-			return nil, err
-		}
 		if err := r.prepareRules(); err != nil {
 			return nil, err
 		}
 		for _, tr := range r.Triggers {
-			if (factoryJob{Flow: tr.Workflow}).implementation() && !r.supportsImplementation() {
+			if r.author(tr.Workflow) && !r.supportsImplementation() {
 				return nil, errors.New("implementation needs a change source and GitHub needs a read-only review workflow")
 			}
 		}

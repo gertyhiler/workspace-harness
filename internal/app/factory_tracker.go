@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -238,24 +237,6 @@ func glChange(ctx context.Context, r route, n int) (m mergeRequest, e error) {
 	e = r.api(ctx, "/merge_requests/"+strconv.Itoa(n), &m)
 	return
 }
-func (r route) checkMR(j factoryJob, m mergeRequest) error {
-	if m.IID != j.MR || m.Source != j.Branch || m.Target != r.Target || m.Project != m.Destination || m.Project == 0 || m.State != "opened" || m.SHA == "" || m.SHA != git(j.Path, "rev-parse", "HEAD") {
-		return errors.New("MR identity, target, state or candidate mismatch")
-	}
-	if r.Tracker == "gitlab" {
-		if m.Draft {
-			return errors.New("MR still Draft")
-		}
-		if r.Reviewer != "" && !slices.ContainsFunc(m.Reviewers, func(x struct{ Username string }) bool { return x.Username == r.Reviewer }) {
-			return errors.New("reviewer missing")
-		}
-		if m.Pipeline == nil || m.Pipeline.SHA != m.SHA || m.Pipeline.Status != "success" {
-			return errors.New("no successful pipeline for HEAD")
-		}
-	}
-	return nil
-}
-
 func (t *ticket) normalizeGL() {
 	t.Key = strconv.Itoa(t.IID)
 	t.Status = t.State

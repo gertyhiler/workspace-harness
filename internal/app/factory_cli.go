@@ -23,10 +23,8 @@ const factoryHelp = `wh factory · local pilot
   inspect KEY [--project ID]        read ticket state only
   workflows [--cwd ROOT]            list Markdown workflow names
   enqueue KEY --workflow NAME [--project ID] [--fresh] [--model ID] [--effort LEVEL] [--mr IID --sha SHA]
-  authorize-check TASK MR SOURCE_SHA TARGET_SHA    owner approval for the displayed candidate
   pause|resume|boost|cancel TASK    request scheduler action using full task key
   resume TASK --fresh               use replacement thread after manual inspection
-  reconcile TASK [GO_NOTE_ID] [--apply]         inspect or rebind idle GitLab jobs after upgrading policy
   cleanup --dry-run|--apply          inspect or remove eligible merged checkouts
   explain --project ID (--mr IID | --issue IID) --comment TEXT [--author-id N]  read-only event preview
   version`
@@ -159,7 +157,7 @@ func factoryCLI(args []string) error {
 		if cmd == "plan" {
 			var plans []obj
 			for _, r := range rr {
-				plans = append(plans, obj{"id": r.ID, "workspace": r.Workspace, "policy": r.digest(), "sources": r.Sources, "ci_handoff": r.CI, "trusted": r.digest() == q.get("trust:"+r.key())})
+				plans = append(plans, obj{"id": r.ID, "workspace": r.Workspace, "policy": r.digest(), "sources": r.Sources, "steps": r.Steps, "transitions": r.Transitions, "trusted": r.digest() == q.get("trust:"+r.key())})
 			}
 			fmt.Println(ticketData(plans))
 			return nil
@@ -172,8 +170,15 @@ func factoryCLI(args []string) error {
 			defer unlock()
 		}
 		for _, r := range rr {
-			if cmd == "preview" && (r.Text["delivery"] != "" || r.Text["implement"] != "") && r.Tracker != "fixture" {
-				path, err := r.checkout(&factoryJob{Flow: "delivery", Branch: "feat/wh-factory-preflight"}, false, false)
+			var author string
+			for k := range r.Steps {
+				if r.author(k) {
+					author = k
+					break
+				}
+			}
+			if cmd == "preview" && author != "" && r.Tracker != "fixture" {
+				path, err := r.checkout(&factoryJob{Flow: author, Branch: "feat/wh-factory-preflight"}, false, false)
 				if err != nil {
 					return err
 				}
@@ -191,16 +196,6 @@ func factoryCLI(args []string) error {
 		q.set("stop", "1")
 		fmt.Println("Stop requested. Existing Codex turns remain visible in codex agents.")
 		return nil
-	case "authorize-check":
-		if len(pos) != 4 || len(opts) != 0 {
-			return errors.New(factoryHelp)
-		}
-		for _, j := range q.list() {
-			if j.Key == pos[0] && j.CI != nil && j.CI.Phase == "approval" && j.State == "waiting_input" && j.Action == "" && j.approval() == strings.Join(pos[1:], " ") {
-				return q.action(j.Key, "authorize "+j.approval())
-			}
-		}
-		return errors.New("no matching pending candidate")
 	case "pause", "resume", "cancel", "boost":
 		if len(pos) != 1 {
 			return errors.New(factoryHelp)
@@ -306,14 +301,6 @@ func factoryCLI(args []string) error {
 			secs = 0
 		}
 		return q.serve(ctx, rs, cap, secs)
-	case "reconcile":
-		if len(pos) == 1 {
-			pos = append(pos, "")
-		}
-		if len(pos) != 2 || len(opts) > 0 && (len(opts) != 1 || opts["--apply"] == "") {
-			return errors.New(factoryHelp)
-		}
-		return q.reconcileLoop(ctx, rs, pos[0], pos[1], opts["--apply"] != "")
 	case "inspect", "enqueue":
 		if len(pos) != 1 || cmd == "enqueue" && opts["--workflow"] == "" {
 			return errors.New(factoryHelp)
@@ -353,7 +340,7 @@ func factoryCLI(args []string) error {
 			return errors.New("issue closed")
 		}
 		if opts["--fresh"] != "" {
-			if choice.CandidateMR != 0 || opts["--workflow"] != "triage" || r.Tracker != "gitlab" || !r.gate(t, "triage") {
+			if choice.CandidateMR != 0 || !r.intake(opts["--workflow"]) || r.Tracker != "gitlab" || !r.gate(t, "triage") {
 				return errors.New("expected an open GitLab triage")
 			}
 			unlock, err := inputLock(factoryDir(), "scheduler")
@@ -423,7 +410,7 @@ func factoryCLI(args []string) error {
 // an unfinished triage under a different workflow.
 func (q queue) replaceTriage(ctx context.Context, r route, id string) error {
 	for _, old := range q.list() {
-		if old.Route != r.key() || old.Issue != id || old.Flow != "triage" {
+		if old.Route != r.key() || old.Issue != id || !r.intake(old.Flow) {
 			continue
 		}
 		if old.Action != "" || old.State != "waiting_input" || old.Thread == "" || old.Turn != "" || old.NoteID != 0 {

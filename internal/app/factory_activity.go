@@ -50,11 +50,8 @@ func (r route) validateEvent(v eventRule) error {
 	if v.Action.Busy == "interrupt" && (v.Action.Command == "" || kind != "comment.created") {
 		return errors.New("interrupt requires an explicit owner command")
 	}
-	if (factoryJob{Flow: v.Action.Workflow}).implementation() && !r.supportsImplementation() {
+	if r.author(v.Action.Workflow) && !r.supportsImplementation() {
 		return errors.New("unsupported implementation source")
-	}
-	if kind == "ci.completed" && (v.Action.Workflow == "" || v.Action.Busy == "interrupt") {
-		return errors.New("CI requires a named, non-interrupting workflow")
 	}
 	if v.Action.Command != "" && kind != "comment.created" {
 		return errors.New("commands require a comment")
@@ -66,7 +63,7 @@ func (r route) validateEvent(v eventRule) error {
 		return errors.New("reactions require comments")
 	}
 	switch kind {
-	case "comment.created", "review.submitted", "review.approved", "issue.created", "issue.closed", "issue.status.changed", "change.opened", "change.closed", "change.merged", "ci.completed", "change.updated", "label.added", "label.removed", "field.changed", "issue.updated", "issue.assignee.changed", "comment.updated":
+	case "comment.created", "review.submitted", "review.approved", "issue.created", "issue.closed", "issue.status.changed", "change.opened", "change.closed", "change.merged", "change.updated", "label.added", "label.removed", "field.changed", "issue.updated", "issue.assignee.changed", "comment.updated":
 	default:
 		return fmt.Errorf("unsupported event %q", v.Event)
 	}
@@ -81,10 +78,6 @@ func (r route) validateEvent(v eventRule) error {
 	for _, s := range r.Sources {
 		for _, res := range s.Resources {
 			switch res {
-			case "ci":
-				if kind == "ci.completed" {
-					return nil
-				}
 			case "changes":
 				if (strings.HasPrefix(kind, "change.") && (kind != "change.updated" || s.Provider == "github")) || kind == "review.submitted" || kind == "review.approved" && s.Provider == "gitlab" || kind == "comment.created" && eventSubject(v) != "issue" {
 					return nil
@@ -124,55 +117,3 @@ func (q queue) deliver(ctx context.Context, r route, a activity) error {
 
 // Only observe CI on already bound, same-repository changes. Use the
 // provider's pipeline identity and revision, never a mutable branch alone.
-func (q queue) candidates(ctx context.Context, r route, s source, mode string) error {
-	if !slices.Contains(s.Resources, "ci") {
-		return nil
-	}
-	interested := false
-	for _, v := range r.Rules {
-		if v.Event == "ci.completed" {
-			interested = true
-		}
-	}
-	if !interested {
-		return nil
-	}
-	if e := r.identity(ctx); e != nil {
-		return e
-	}
-	seen := map[int]bool{}
-	for _, j := range q.list() {
-		if j.Route != r.key() || j.Policy != r.digest() || j.MR < 1 || j.Cleaned || seen[j.MR] {
-			continue
-		}
-		seen[j.MR] = true
-		m, e := r.mr(ctx, j.MR)
-		if e != nil {
-			return e
-		}
-		if m.State != "opened" || m.IID != j.MR || m.Project == 0 || m.Project != m.Destination || m.Target != r.Target {
-			continue
-		}
-		if s.Provider == "github" {
-			m.Pipeline, e = r.ghChecks(ctx, m)
-			if e != nil {
-				return e
-			}
-		}
-		p := m.Pipeline
-		if p == nil || p.ID <= 0 || p.SHA != m.SHA || !slices.Contains([]string{"success", "failed", "canceled"}, p.Status) {
-			continue
-		}
-		k := fmt.Sprintf("ci:%s:%d", r.key(), j.MR)
-		sig := fmt.Sprint(p.ID, "/", p.SHA, "/", p.Status)
-		if mode == "poll" && q.get(k) != sig {
-			if e = q.deliver(ctx, r, activity{Provider: s.Provider, ID: p.ID, MR: j.MR, Kind: "ci.completed", Status: p.Status, SHA: p.SHA}); e != nil {
-				return e
-			}
-		}
-		if mode != "preview" {
-			q.set(k, sig)
-		}
-	}
-	return nil
-}

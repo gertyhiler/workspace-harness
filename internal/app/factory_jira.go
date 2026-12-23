@@ -242,6 +242,11 @@ func jiraScan(ctx context.Context, r route) (map[string]string, error) {
 }
 
 func (r route) needsComments() bool {
+	for _, step := range r.Steps {
+		if strings.Contains(step.Guard, "comments") {
+			return true
+		}
+	}
 	for _, expr := range r.Gates {
 		if strings.Contains(expr, "comments") {
 			return true

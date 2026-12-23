@@ -124,7 +124,7 @@ func (r *route) prepareSelectors() error {
 		if (tr.Label != "") != (r.Tracker == "github" && r.Board == nil) {
 			return errors.New("owner_label is required only on GitHub Issues")
 		}
-		if (factoryJob{Flow: tr.Workflow}).implementation() && r.Branch == nil {
+		if r.author(tr.Workflow) && r.Branch == nil {
 			return errors.New("implementation requires branch settings")
 		}
 	}
@@ -135,15 +135,6 @@ func (r *route) prepareSelectors() error {
 		if e := add(expr); e != nil {
 			return fmt.Errorf("gate %s: %w", name, e)
 		}
-	}
-	if r.Tracker == "gitlab" && r.Text["triage"] != "" && (r.Gates["triage"] == "" || r.Gates["resolved"] == "") {
-		return errors.New("GitLab triage requires triage and resolved gates")
-	}
-	if r.releaseCI() && strings.TrimSpace(r.Feedback) == "" {
-		return errors.New("release checks require feedback")
-	}
-	if r.staged() && (r.Gates["delivery"] == "" || r.Gates["handoff"] == "" || r.Branch == nil || strings.TrimSpace(r.Feedback) == "") {
-		return errors.New("staged delivery requires delivery and handoff gates, branch and feedback")
 	}
 	return nil
 }
@@ -237,9 +228,9 @@ func (r route) selectIssue(t ticket) (trigger, error) {
 		selected = tr
 	}
 	gate := ""
-	if (factoryJob{Flow: selected.Workflow}).implementation() {
+	if r.author(selected.Workflow) {
 		gate = "delivery"
-	} else if selected.Workflow == "triage" {
+	} else if r.intake(selected.Workflow) {
 		gate = "triage"
 	}
 	if expr := r.Gates[gate]; gate != "" && expr != "" {

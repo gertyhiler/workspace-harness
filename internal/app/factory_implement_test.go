@@ -18,6 +18,7 @@ func TestFactoryImplementHandoff(t *testing.T) {
 	}
 	r := ruleFixture(t)
 	r.Base = "main"
+	r.Steps["implement"] = processStep{Kind: "author"}
 	r.Text["implement"] = "Implement {issue} on {branch}"
 	r.Flows["implement"] = policy{Model: "example", Effort: "medium"}
 	r.Triggers["ready"] = trigger{When: `"ready-for-agent" in issue.labels`, Workflow: "implement"}
@@ -37,6 +38,10 @@ set -eu
 case "$4" in
 user) echo '{"id":7,"username":"owner"}';;
 */issues/5/notes*) echo '[{"id":2,"author":{"id":7},"body":"Reviewed"}]';;
+*/branches/main) echo "{\"commit\":{\"id\":\"$BASE_SHA\"}}";;
+*/merge_requests/1/notes\?*) echo '[]';;
+*/merge_requests/1/notes) python3 -c 'import json,sys; v=json.load(sys.stdin);v.update(id=17,author=dict(id=7,username="owner"),noteable_type="MergeRequest",noteable_iid=1);print(json.dumps(v))' > "$DATA/note"; cat "$DATA/note";;
+*/merge_requests/1/notes/17) cat "$DATA/note";;
 */issues/5) cat "$DATA/issue";;
 */merge_requests/1) cat "$DATA/mr";;
 */merge_requests\?state=opened\&source_branch=docs%2Fissue-5-guide) echo '[{"iid":1}]';;
@@ -61,7 +66,7 @@ esac`)
 		t.Fatal(q.list())
 	}
 	j := q.list()[1]
-	if !j.implementation() || j.Model != "example" || j.Effort != "medium" {
+	if !r.author(j.Flow) || j.Model != "example" || j.Effort != "medium" {
 		t.Fatal(j)
 	}
 	j.Branch = branchName(r, j, ticket{})
@@ -85,39 +90,67 @@ esac`)
 	if _, e = r.checkout(&j, false, true); e != nil || j.Branch != "docs/issue-5-guide" || strings.Contains(assignment(j, r), "git branch -m") {
 		t.Fatal(j, e)
 	}
-	q.finish(ctx, r, &j, codexTurn{Status: "completed", Items: []turnItem{{Type: "agentMessage", Text: "done"}}})
-	if j.State != "waiting_external" || j.MR != 1 {
-		t.Fatal(j)
-	}
 	sha := git(j.Path, "rev-parse", "HEAD")
 	setMR := func(status string, id int) {
-		write(t, filepath.Join(bin, "mr"), fmt.Sprintf(`{"iid":1,"author":{"id":%d,"username":"owner"},"state":"opened","source_project_id":1,"target_project_id":1,"sha":"%s","source_branch":"docs/issue-5-guide","target_branch":"main","reviewers":[{"username":"reviewer"}],"head_pipeline":{"sha":"%s","status":"%s"}}`, id, sha, sha, status))
+		write(t, filepath.Join(bin, "mr"), fmt.Sprintf(`{"iid":1,"author":{"id":%d,"username":"owner"},"state":"opened","source_project_id":1,"target_project_id":1,"sha":"%s","source_branch":"docs/issue-5-guide","target_branch":"main","reviewers":[{"username":"reviewer"}],"head_pipeline":{"id":3,"sha":"%s","status":"%s"}}`, id, sha, sha, status))
 	}
-	setMR("failed", 7)
-	file := filepath.Join(bin, "mr")
-	raw, _ := os.ReadFile(file)
-	write(t, file, strings.Replace(string(raw), "{", `{"draft":true,`, 1))
-	q.verify(ctx, r, &j)
-	if j.State != "waiting_input" {
-		t.Fatal("Draft must not force an automatic handoff", j)
+	t.Setenv("BASE_SHA", git(r.Repo, "rev-parse", "HEAD"))
+	r.Steps["audit"] = processStep{Kind: "verdict", Publish: true}
+	r.Steps["pass"] = processStep{Kind: "handoff", Requires: []string{"audit"}}
+	r.Text["pass"] = "transfer"
+	r.Flows["pass"] = policy{Attempts: 1}
+	r.Flows["audit"] = policy{Attempts: 2}
+	r.Rules["watch"] = eventRule{Event: "workflow.completed", When: `event.result=="PUSHED"`, Action: ruleAction{Wait: "ci", Ref: "event.output.mr_pipeline", Timeout: "1h"}}
+	r.Rules["green"] = eventRule{Event: "ci.completed", When: `event.status=="success"`, Action: ruleAction{Workflow: "audit"}}
+	r.Rules["accepted"] = eventRule{Event: "workflow.completed", When: `event.result=="GO"`, Action: ruleAction{Workflow: "pass"}}
+	r.Rules["transferred"] = eventRule{Event: "workflow.completed", When: `event.result=="DONE"`, Action: ruleAction{Complete: true}}
+	if err := r.prepareProcess(); err != nil {
+		t.Fatal(err)
 	}
-	setMR("failed", 7)
-	stale, _ := os.ReadFile(file)
-	write(t, file, strings.Replace(string(stale), `"head_pipeline":{"sha":"`+sha, `"head_pipeline":{"sha":"old`, 1))
+	j.Policy = r.digest()
+	j.newRun()
+	j.Run.Writer = j.Thread
+	j.Implementer = j.Thread
+	finish := func(thread string, result string) {
+		j.Thread = thread
+		j.Turn = thread + "-turn"
+		j.Run.Intent = j.Turn
+		j.Run.Counts[j.step()]++
+		q.finish(ctx, r, &j, codexTurn{ID: j.Turn, Status: "completed", Items: []turnItem{{Type: "agentMessage", Text: "Evidence\nWH_RESULT " + result}}})
+	}
+	draft := func(status string) {
+		setMR(status, 7)
+		file := filepath.Join(bin, "mr")
+		raw, _ := os.ReadFile(file)
+		write(t, file, strings.Replace(string(raw), "{", `{"draft":true,`, 1))
+	}
+	draft("running")
+	finish("impl", `{"result":"PUSHED","mr":1,"sha":"`+sha+`"}`)
+	if j.State != "waiting_external" || j.slot() {
+		t.Fatal(j.Reason)
+	}
 	q.verify(ctx, r, &j)
+	j = q.list()[1]
 	if j.State != "waiting_external" {
-		t.Fatal("repair attempted for stale pipeline", j.State)
+		t.Fatal(j.Reason)
 	}
-	setMR("failed", 7)
+	draft("success")
 	q.verify(ctx, r, &j)
-	if j.State != "retrying" {
-		t.Fatal(j)
+	if j.Thread != "" || j.step() != "audit" {
+		t.Fatal(j.Reason)
+	}
+	finish("observer", `{"result":"GO"}`)
+	if j.step() != "pass" || j.Thread != "" || len(j.Run.Proofs) != 1 {
+		t.Fatal(j.Reason)
+	}
+	if e = r.proofs(ctx, j); e != nil {
+		t.Fatal(e)
 	}
 	setMR("success", 7)
 	issue("ready-for-human")
-	q.verify(ctx, r, &j)
+	finish("transfer", `{"result":"DONE"}`)
 	if j.State != "completed" {
-		t.Fatal(j)
+		t.Fatal(j.Reason)
 	}
 	a := activity{Kind: "gitlab.mr.comment.created", Body: "@owner changes required", Author: actor{8, "reviewer"}, MR: 1, ID: 10}
 	setMR("success", 99)
@@ -156,6 +189,7 @@ esac`)
 func TestFactoryRejectSwitch(t *testing.T) {
 	r := testRoute(t)
 	r.Base = "main"
+	r.Steps["implement"] = processStep{Kind: "author"}
 	r.Tracker = "fixture"
 	repo(t, r.Repo)
 	j := factoryJob{Issue: "5", Flow: "implement", Branch: "issue-5", InitialBranch: "issue-5"}
@@ -182,6 +216,7 @@ func TestFactoryIssueWorkflowCommand(t *testing.T) {
 		t.Skip("shell fixture")
 	}
 	r := ruleFixture(t)
+	r.Steps["implement"] = processStep{Kind: "author"}
 	repo(t, r.Repo)
 	g(t, r.Repo, "remote", "add", "origin", "git@example.org:demo/web.git")
 	q, e := openQueue()

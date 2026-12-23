@@ -40,7 +40,7 @@ func (s slots) fits(j factoryJob, r route, cap int) bool {
 	}
 	return true
 }
-func rank(j factoryJob) int {
+func rank(r route, j factoryJob) int {
 	switch {
 	case j.Boost:
 		return 0
@@ -50,7 +50,7 @@ func rank(j factoryJob) int {
 		return 2
 	case j.Reason == "operator resumed":
 		return 3
-	case j.Flow == "triage":
+	case r.intake(j.Flow):
 		return 5
 	default:
 		return 4
@@ -65,8 +65,8 @@ func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64,
 		if !ok || r.digest() != j.Policy || j.Due > now || j.Action != "" || !slices.Contains([]string{"queued", "retrying"}, j.State) || !s.fits(j, r, cap) {
 			continue
 		}
-		if j.implementation() && slices.ContainsFunc(js, func(other factoryJob) bool {
-			return other.Route == j.Route && other.Issue == j.Issue && other.Flow == "triage" && other.State != "completed" && other.State != "cancelled" && other.State != "withdrawn" && !(r.Board != nil && other.State == "paused")
+		if r.author(j.Flow) && slices.ContainsFunc(js, func(other factoryJob) bool {
+			return other.Route == j.Route && other.Issue == j.Issue && r.intake(other.Flow) && other.State != "completed" && other.State != "cancelled" && other.State != "withdrawn" && !(r.Board != nil && other.State == "paused")
 		}) {
 			continue
 		}
@@ -76,7 +76,7 @@ func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64,
 		}
 		b := js[best]
 		aTime, bTime := last[r.Root], last[rs[b.Route].Root]
-		if aTime < bTime || aTime == bTime && (rank(j) < rank(b) || rank(j) == rank(b) && j.Created < b.Created) {
+		if aTime < bTime || aTime == bTime && (rank(r, j) < rank(rs[b.Route], b) || rank(r, j) == rank(rs[b.Route], b) && j.Created < b.Created) {
 			best = i
 		}
 	}
@@ -85,12 +85,6 @@ func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64,
 
 func (q queue) handle(j *factoryJob, r route) {
 	a := j.Action
-	if j.CI != nil && j.CI.Phase == "approval" && j.State == "waiting_input" && r.CI == "gated" && a == "authorize "+j.approval() {
-		j.CI.Phase = "authorized"
-		j.CI.Since = time.Now().Unix()
-		j.Due = 0
-		j.state("waiting_external", "verify authorized check-release candidate")
-	}
 	switch a {
 	case "boost":
 		j.Boost = true
@@ -107,24 +101,22 @@ func (q queue) handle(j *factoryJob, r route) {
 		if j.Turn != "" {
 			return
 		}
-		if j.CI != nil && a != "reopen" {
-			if j.CI.Phase == "wait" || j.CI.Phase == "proof" || j.CI.Phase == "authorized" {
-				j.Due = 0
-				j.state("waiting_external", "resume CI verification")
-				break
-			}
-			if j.CI.Phase == "approval" {
-				j.state("waiting_input", "owner approval required")
-				break
-			}
-			if a == "fresh" || j.CI.Phase == "blocked" || j.CI.Phase == "done" {
-				j.state("waiting_input", "inspect CI binding before a new activation")
-				break
-			}
-		}
-		if j.AwaitPR && a != "reopen" {
+		if j.Run != nil && j.Run.Publishing && a == "resume" {
+			j.Failures = 0
 			j.Due = 0
-			j.state("waiting_external", "recheck PR after pause")
+			j.state("waiting_external", "resume publication readback")
+			break
+		}
+		if j.Run != nil && a != "reopen" && j.State == "completed" {
+			break
+		}
+		if len(j.Previous) > 0 || j.Run != nil && (j.Run.Publishing || j.Run.Intent != "" || a == "fresh" || a == "reopen" && j.State != "completed") {
+			j.block("held or uncertain process")
+			break
+		}
+		if j.Run != nil && j.Run.Wait != nil {
+			j.Due = 0
+			j.state("waiting_external", "resume CI verification")
 			break
 		}
 		if a == "fresh" {
@@ -146,8 +138,8 @@ func (q queue) handle(j *factoryJob, r route) {
 		if a == "fresh" {
 			j.Tokens = 0
 		}
-		if a == "reopen" && j.CI != nil {
-			j.CI = nil
+		if a == "reopen" && j.Run != nil {
+			j.Run = nil
 			j.ReviewRounds = 0
 			j.ReviewSHA = ""
 			j.Implementer = ""
@@ -268,22 +260,18 @@ func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir 
 				continue
 			}
 			delete(interrupted, j.Key)
-			if r.staged() && j.recoverRejectedResume() {
-				q.save(j)
-				js[i] = j
-			}
 			if j.Action != "" && (j.Turn == "" || j.Action == "boost") {
 				q.handle(&j, r)
 				js[i] = j
 				continue
 			}
-			if j.State == "waiting_input" && j.Turn == "" && j.DecisionTurn != "" && j.Flow == "triage" && r.Tracker == "gitlab" {
+			if j.State == "waiting_input" && j.Turn == "" && j.DecisionTurn != "" && r.intake(j.Flow) && r.Tracker == "gitlab" {
 				if j.Due <= now.Unix() {
 					launch(j.Key, func() error { q.follow(ctx, r, &j); return nil })
 				}
 				continue
 			}
-			if j.State == "waiting_external" && j.CI != nil {
+			if j.State == "waiting_external" && j.Run != nil {
 				s.issues[j.Route+"/"+j.Issue] = true
 			}
 			if j.slot() {
@@ -344,10 +332,7 @@ func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir 
 					j.account()
 					j.state("waiting_input", reason)
 				} else {
-					pol := rs[j.Route].Flows[j.Flow]
-					if j.WorkflowHash != "" {
-						pol = j.ManualPolicy
-					}
+					pol := j.turnPolicy(rs[j.Route])
 					j.retry(pol, reason)
 				}
 				q.save(j)

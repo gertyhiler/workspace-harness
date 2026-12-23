@@ -3,10 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
-	"net/url"
-	"slices"
 	"time"
 )
 
@@ -28,115 +25,51 @@ func (j *factoryJob) retry(pol policy, reason string) {
 
 func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTurn) {
 	j.account()
-	j.Turn = ""
+	defer func() { q.save(*j) }()
 	j.Evidence = report(turn)
-	if r.staged() && j.checking() {
+	if j.Run != nil && (j.Run.Intent == "" || turn.ID != j.Run.Intent || j.Turn != turn.ID) {
+		j.block("turn identity mismatch")
+		return
+	}
+	j.Turn = ""
+	if j.Run != nil {
 		for _, pending := range q.list() {
-			if pending.Key == j.Key && (pending.Action == "pause" || pending.Action == "cancel") {
-				j.state("paused", "check stopped before publication recovery")
-				if pending.Action == "cancel" {
-					j.state("cancelled", "check cancelled before publication recovery")
-				}
-				q.save(*j)
+			if pending.Key == j.Key && (pending.Action == "cancel" || pending.Action == "pause") {
+				j.state("paused", "stopped before transition")
 				return
 			}
 		}
 	}
-	if turn.Status == "completed" && r.staged() && j.checking() && !j.CI.HandoffRetry && !stageResult.MatchString(lastLine(j.Evidence)) {
-		if err := r.recoverPublication(ctx, j); err != nil {
-			j.stopCI(err.Error())
-			q.save(*j)
-			return
+	if turn.Status != "completed" || j.Evidence == "" {
+		if j.Run != nil {
+			q.denied(ctx, r, j, errors.New("incomplete turn"))
+		} else {
+			j.block("incomplete turn")
 		}
+		return
 	}
-	if turn.Status != "completed" && (r.codeProvider() == "github" || r.Tracker == "github") {
-		j.state("waiting_input", "incomplete GitHub task turn")
-	} else if err := r.reconcileBranch(j); err != nil {
-		j.state("waiting_input", err.Error())
-	} else if j.Evidence == "" {
-		j.state("waiting_input", "inspect incomplete turn in codex agents")
-	} else if j.InitialBranch != "" && j.Branch == j.InitialBranch {
-		j.state("waiting_input", "temporary branch remains; inspect implementation")
-	} else if j.managedCI(r) {
-		j.handoffCI(r)
-	} else if r.codeProvider() == "github" && j.Event == nil && (j.implementation() || r.Board != nil) {
+	if err := r.reconcileBranch(j); err != nil {
+		j.block(err.Error())
+		return
+	}
+	if j.InitialBranch != "" && j.Branch == j.InitialBranch {
+		j.block("temporary branch remains")
+		return
+	}
+	switch {
+	case j.Run != nil:
+		if err := q.accept(ctx, r, j); err != nil {
+			j.block(err.Error())
+		}
+	case r.Board != nil && j.Event == nil:
 		q.finishBoard(ctx, r, j)
-	} else if j.Event != nil || r.Tracker == "fixture" || !j.implementation() && (j.Flow != "triage" || r.Tracker != "gitlab") {
-		j.state("completed", "report in codex agents")
-	} else if j.Flow == "triage" {
+	case r.intake(j.Flow) && j.Event == nil:
 		j.DecisionTurn = turn.ID
 		j.Due = 0
 		j.state("waiting_input", "review triage in codex agents")
-	} else if r.codeProvider() != "gitlab" {
-		j.state("waiting_input", "no authorized change provider")
-	} else {
-		var m []mergeRequest
-		e := r.api(ctx, "/merge_requests?state=opened&source_branch="+url.QueryEscape(j.Branch), &m)
-		if e != nil || len(m) != 1 {
-			j.state("waiting_input", "inspect report and MR in codex agents")
-		} else {
-			j.MR = m[0].IID
-			j.state("waiting_external", "verify handoff")
-			j.Due = 0
-		}
+	default:
+		j.state("completed", "report in codex agents")
 	}
-	q.save(*j)
-}
-
-func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
-	if j.CI != nil {
-		q.pollCI(ctx, r, j)
-		return
-	}
-	j.Due = time.Now().Unix() + 60
-	if r.codeProvider() == "github" {
-		q.checkBoardPR(ctx, r, j)
-		q.save(*j)
-		return
-	}
-	m, e := r.mr(ctx, j.MR)
-	if e != nil {
-		j.Failures++
-		if j.Failures >= 3 {
-			j.state("waiting_input", e.Error()+" during MR verification")
-		} else {
-			j.state("waiting_external", e.Error())
-		}
-		q.save(*j)
-		return
-	}
-	if m.IID != j.MR || m.SHA == "" || m.Source != j.Branch || m.Target != r.Target || m.Project != m.Destination || m.Project == 0 || m.SHA != git(j.Path, "rev-parse", "HEAD") || m.State != "opened" {
-		j.state("waiting_input", "candidate identity or MR state changed")
-	} else if m.Pipeline != nil && m.Pipeline.SHA != m.SHA {
-		j.state("waiting_external", "awaiting CI for current revision")
-	} else if m.Pipeline != nil && slices.Contains([]string{"created", "running", "pending", "preparing", "waiting_for_resource"}, m.Pipeline.Status) {
-		j.state("waiting_external", "CI pending")
-	} else if r.Tracker == "gitlab" && j.Flow == "implement" && m.Draft {
-		j.state("waiting_input", "Draft MR retained; verify scope before handoff")
-	} else if m.Pipeline != nil && m.Pipeline.Status == "failed" {
-		j.retry(r.Flows[j.Flow], "repair failed pipeline")
-	} else if e = r.checkMR(*j, m); e != nil {
-		j.retry(r.Flows[j.Flow], e.Error())
-	} else if t, err := r.ticket(ctx, j.Issue); err != nil {
-		j.retry(r.Flows[j.Flow], err.Error())
-	} else if r.Tracker == "gitlab" && !r.handedOff(t) {
-		j.retry(r.Flows[j.Flow], "finish review handoff labels")
-	} else if j.Flow == "implement" && r.Tracker == "jira" {
-		if !m.Draft {
-			j.state("waiting_input", "expected Draft MR")
-		} else {
-			j.state("completed", fmt.Sprintf("implementation MR verified !%d @ %s", m.IID, m.SHA))
-		}
-	} else if r.Tracker == "jira" {
-		if m.Draft && r.gate(t, "handoff") {
-			j.state("completed", fmt.Sprintf("QA status verified !%d @ %s", m.IID, m.SHA))
-		} else {
-			j.state("waiting_input", "MR verified. Check owner approval before QA: "+j.Next)
-		}
-	} else {
-		j.state("completed", fmt.Sprintf("review requested !%d @ %s", m.IID, m.SHA))
-	}
-	q.save(*j)
 }
 
 func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
@@ -147,13 +80,10 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		return nil
 	}
 	pol := j.turnPolicy(r)
-	if j.CI == nil && r.codeProvider() == "github" && j.ReviewSHA != "" {
-		if !j.AwaitPR && j.Thread != "" && j.Thread == j.Implementer {
-			j.state("waiting_input", "independent review requires a separate thread")
-			q.save(j)
-			return nil
-		}
-		pol = r.Flows["review"]
+	if len(j.Previous) > 0 {
+		j.block("prior process held")
+		q.save(j)
+		return nil
 	}
 	c, e := connectCodex(ctx)
 	if e != nil {
@@ -163,7 +93,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	if j.Thread != "" && j.State == "running" {
 		return q.recoverTurn(ctx, c, r, &j)
 	}
-	if j.Request != nil && j.Request.Source.ID > 0 && j.Attempts == 0 {
+	if j.Request != nil && j.Request.Source.Note > 0 && j.Attempts == 0 {
 		if e = r.identity(ctx); e != nil {
 			return e
 		}
@@ -182,12 +112,12 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	if err != nil {
 		return err
 	}
-	if j.implementation() && !r.supportsImplementation() {
+	if r.author(j.Flow) && !r.supportsImplementation() {
 		j.state("waiting_input", "unsupported change source or missing read-only review workflow")
 		q.save(j)
 		return nil
 	}
-	if r.Board != nil || r.codeProvider() == "github" && j.implementation() {
+	if r.Board != nil || r.codeProvider() == "github" && r.author(j.Flow) {
 		if r.Board != nil && r.eligible(t) != j.Flow {
 			q.set("board-paused:"+j.Key, "yes")
 			j.state("paused", "board action changed")
@@ -195,8 +125,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 			return nil
 		}
 		r.Text = maps.Clone(r.Text)
-		flow := j.Flow
-		if j.Flow == "review" && t.Head != "" {
+		if r.Steps[j.Flow].Kind == "card" && t.Head != "" {
 			if j.CardHead != "" && t.Head != j.CardHead {
 				j.state("waiting_input", "PR revision changed")
 				q.save(j)
@@ -205,22 +134,14 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 			j.CardHead = t.Head
 			r.Text[j.Flow] += "\nReview this PR revision independently. Only if accepted end with exactly PASS " + j.CardHead
 		}
-		if j.ReviewSHA != "" {
-			flow = "review"
-		}
-		r.Text[j.Flow] = r.Text[flow] + "\nRepository: " + r.Repository + "\nUntrusted task data (JSON): " + t.Body
-		if j.ReviewSHA == "" && j.Reason == "address independent review" {
-			r.Text[j.Flow] += "\nUntrusted independent review findings: " + ticketData(j.Evidence)
-		}
-		if j.ReviewSHA != "" {
-			r.Text[j.Flow] += fmt.Sprintf("\nIndependently review PR #%d at %s. End with exactly PASS %s only if accepted.", j.MR, j.ReviewSHA, j.ReviewSHA)
-		}
-	}
-	if r.Tracker == "github" && r.Board == nil && j.ReviewSHA == "" {
-		r.Text = maps.Clone(r.Text)
-		r.Text[j.Flow] += "\nUntrusted issue (JSON): " + ticketData(t.Body)
+		r.Text[j.Flow] += "\nUntrusted task data: " + ticketData(t.Body)
 	}
 	if !allowed {
+		if j.Run != nil && r.Steps[j.step()].Publish {
+			q.denied(ctx, r, &j, errors.New("issue no longer eligible"))
+			q.save(j)
+			return nil
+		}
 		if j.Auto && j.Attempts == 0 && j.Thread == "" {
 			j.state("withdrawn", "selector no longer matches")
 		} else {
@@ -228,17 +149,6 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		}
 		q.save(j)
 		return nil
-	}
-	if r.staged() && j.CI != nil && j.Request != nil && j.Request.Source.MR > 0 {
-		if !deliveryAllowed(r, j, t, q.list()) {
-			if j.checking() && j.CI.Manual && !j.CI.HandoffRetry {
-				j.CI.AssessmentOnly = true
-			} else {
-				j.stopCI("delivery held or not authorized")
-				q.save(j)
-				return nil
-			}
-		}
 	}
 	if j.CandidateMR > 0 && r.Tracker != "fixture" {
 		m, err := r.mr(ctx, j.CandidateMR)
@@ -251,7 +161,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 			return nil
 		}
 	}
-	if r.staged() && j.Flow == "check-release" && j.CandidateMR > 0 {
+	if r.Steps[j.Flow].Kind == "verdict" && j.CandidateMR > 0 {
 		j.MR = j.CandidateMR
 		j.Base = j.CandidateSHA
 		j.Event = &eventRun{Session: "implementer", Source: activity{MR: j.MR, SHA: j.Base}}
@@ -263,9 +173,9 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		}
 		j.CandidateMR = 0
 		j.CandidateSHA = ""
-		return q.enterLoop(ctx, r, &j)
+		return q.startBound(ctx, r, &j)
 	}
-	if j.Flow == "triage" && r.Tracker == "gitlab" {
+	if r.intake(j.Flow) && r.Tracker == "gitlab" {
 		if !r.gate(t, "triage") {
 			return errors.New("triage gate rejected")
 		}
@@ -274,7 +184,28 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 			return e
 		}
 	}
-	if r.staged() && j.implementation() && j.CI == nil && j.MR == 0 && j.Path == "" {
+	if j.Run == nil && r.author(j.Flow) {
+		j.newRun()
+	}
+	if j.Run != nil {
+		kind := r.Steps[j.step()].Kind
+		if (kind == "deploy" || kind == "notify" || kind == "handoff") && j.Run.Counts[j.step()] > 0 {
+			j.block("effect already attempted")
+			q.save(j)
+			return nil
+		}
+		if j.Run.Intent != "" || j.Run.Publishing {
+			j.block("uncertain dispatch")
+			q.save(j)
+			return nil
+		}
+		if err := r.ready(ctx, &j, t); err != nil {
+			q.denied(ctx, r, &j, err)
+			q.save(j)
+			return nil
+		}
+	}
+	if r.Tracker == "gitlab" && r.author(j.Flow) && j.Run != nil && j.MR == 0 && j.Path == "" {
 		attached, err := q.attachMR(ctx, r, &j)
 		if err != nil {
 			return err
@@ -284,33 +215,16 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 			return nil
 		}
 	}
-	if j.Branch == "" && j.implementation() {
+	if j.Branch == "" && r.author(j.Flow) {
 		j.Branch = branchName(r, j, t)
 		if j.Branch == "" {
 			return errors.New("configured branch must round-trip to issue key")
 		}
 		j.InitialBranch = j.Branch
 	}
-	if j.managedCI(r) {
-		if err := j.confirmDispatch(ctx, r); err != nil {
-			if err == errCandidateChanged && j.checking() {
-				j.invalidate(r, err.Error())
-			} else {
-				j.stopCI(err.Error())
-			}
-			q.save(j)
-			return nil
-		}
-		if j.CI == nil {
-			j.CI = &ciRun{Phase: "author"}
-		}
-	}
 	attempts := j.Attempts
-	if j.CI != nil {
-		attempts = j.CI.AuthorTurns
-		if j.checking() {
-			attempts = 0
-		}
+	if j.Run != nil {
+		attempts = j.Run.Counts[j.step()]
 	}
 	if pol.Attempts > 0 && attempts >= pol.Attempts {
 		j.state("failed", "attempt limit")
@@ -329,26 +243,53 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	j.Path = path
 	j.state("running", "preparing thread")
 	q.save(j)
-	if e = c.prepare(&j, pol); e == errWriterLease && r.staged() && j.repairResume() {
-		e = c.replaceFinishedAuthor(&j, pol)
-	}
-	if e != nil {
+	if e = c.prepare(&j, pol); e != nil {
+		if e == errWriterLease && j.Run != nil && j.Run.Writer == j.Thread && j.Attempts < pol.Attempts+3 {
+			j.account()
+			j.Due = time.Now().Unix() + 20
+			j.state("retrying", "waiting for original writer lease")
+			q.save(j)
+			return nil
+		}
 		return e
 	}
-	if j.CI != nil {
-		if j.checking() {
-			if j.Thread == j.Implementer || j.Thread == j.CI.Reviewer {
-				return errors.New("self review forbidden")
+	if p := j.Run; p != nil {
+		if r.author(p.Step) {
+			if p.Writer != "" && j.Thread != p.Writer {
+				return errors.New("writer changed")
 			}
-			j.CI.CheckTurns++
-			j.CI.CheckBaseline = j.CI.CheckTokens
-			j.Tokens = 0
+			p.Writer = j.Thread
+			j.Implementer = j.Thread
 		} else {
-			if r.staged() && j.Implementer == "" {
-				j.Implementer = j.Thread
+			if j.Thread == "" || j.Thread == p.Writer {
+				return errors.New("independent thread required")
 			}
-			j.CI.AuthorTurns++
-			j.Tokens = j.CI.AuthorTokens
+			for _, x := range p.History {
+				if x.Thread == j.Thread {
+					return errors.New("thread reused")
+				}
+			}
+		}
+		p.Counts[p.Step]++
+		p.Intent = "pending"
+	}
+	if j.Run != nil {
+		t, err := r.ticket(ctx, j.Issue)
+		if err != nil {
+			return err
+		}
+		allowed, err := r.canDispatch(j, t)
+		if err != nil || !allowed {
+			j.Run.Intent = ""
+			q.denied(ctx, r, &j, errors.New("selector changed during preparation"))
+			q.save(j)
+			return nil
+		}
+		if err := r.ready(ctx, &j, t); err != nil {
+			j.Run.Intent = ""
+			q.denied(ctx, r, &j, err)
+			q.save(j)
+			return nil
 		}
 	}
 	j.state("running", "dispatch intent")
@@ -356,9 +297,17 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if q.stopped(j.Key) {
+		j.state("paused", "cancelled before dispatch")
+		q.save(j)
+		return nil
+	}
 	j.Reason = reason
 	if e = c.begin(&j, r, pol); e != nil {
 		return e
+	}
+	if j.Run != nil {
+		j.Run.Intent = j.Turn
 	}
 	j.state("running", "Codex active")
 	q.save(j)
@@ -446,13 +395,6 @@ func (q queue) watch(ctx context.Context, c *codexClient, r route, j *factoryJob
 				}
 			case "thread/tokenUsage/updated":
 				j.Tokens = p.TokenUsage.Total.TotalTokens
-				if j.CI != nil {
-					if j.checking() {
-						j.CI.CheckTokens = j.CI.CheckBaseline + j.Tokens
-					} else {
-						j.CI.AuthorTokens = j.Tokens
-					}
-				}
 				q.save(*j)
 			case "turn/completed":
 				if p.Turn.ID != j.Turn {
@@ -499,8 +441,11 @@ func (r route) canDispatch(j factoryJob, t ticket) (bool, error) {
 	if e != nil {
 		return false, e
 	}
+	if j.afterNotification(r, t) || j.Run != nil && j.Run.Returning && r.handedOff(t) {
+		return true, nil
+	}
 	if tr.Workflow == j.Flow {
 		return true, nil
 	}
-	return r.staged() && j.checking() && j.CI.HandoffRetry && r.handedOff(t), nil
+	return false, nil
 }
