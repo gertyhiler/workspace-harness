@@ -309,6 +309,9 @@ func factoryRoutes(root string) ([]route, error) {
 				}
 			}
 		}
+		if err := r.validateStages(); err != nil {
+			return nil, err
+		}
 		if err := r.prepareRules(); err != nil {
 			return nil, err
 		}

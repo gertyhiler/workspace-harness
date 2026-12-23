@@ -18,6 +18,7 @@ type eventRule struct {
 	Action           ruleAction
 }
 type ruleAction struct {
+	ReturnToDelivery                                   bool `yaml:"return_to_delivery,omitempty" json:",omitempty"`
 	Command, Workflow, Prompt, Session, Busy, Reaction string
 	Allowed                                            []string
 	RequireOwnerMR                                     bool `yaml:"require_owner_mr,omitempty" json:",omitempty"`

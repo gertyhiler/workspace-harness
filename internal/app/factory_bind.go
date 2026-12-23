@@ -192,9 +192,6 @@ func (q queue) eventWorker(ctx context.Context, c *codexClient, r route, j facto
 	if e := q.bind(ctx, r, &j); e != nil {
 		return e
 	}
-	if r.staged() && j.MR > 0 && (j.Flow == "check-release" || j.Flow == "command" && j.Event.Session == "implementer" && !j.Event.Interrupt && r.Rules[j.Event.Rule].Action.Command == "" && (j.Event.Source.Decision == "requested_changes" || strings.Contains(strings.ToLower(j.Event.Source.Body), "changes required"))) {
-		return q.enterLoop(ctx, r, &j)
-	}
 	if j.Thread != "" {
 		t, e := c.read(j.Thread, false)
 		if e != nil {
@@ -211,6 +208,9 @@ func (q queue) eventWorker(ctx context.Context, c *codexClient, r route, j facto
 		} else if !same(t.Cwd, j.Path) {
 			return errors.New("implementer directory changed")
 		}
+	}
+	if r.staged() && j.MR > 0 && (j.Flow == "check-release" || j.Flow == "command" && r.reviewReturn(j)) {
+		return q.enterLoop(ctx, r, &j)
 	}
 	if j.Event.Interrupt && j.Event.Prompt == "" && j.Flow == "command" {
 		j.state("completed", "interrupt processed")

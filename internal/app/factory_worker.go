@@ -30,7 +30,19 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 	j.account()
 	j.Turn = ""
 	j.Evidence = report(turn)
-	if r.staged() && j.checking() && !j.CI.HandoffRetry && !stageResult.MatchString(lastLine(j.Evidence)) {
+	if r.staged() && j.checking() {
+		for _, pending := range q.list() {
+			if pending.Key == j.Key && (pending.Action == "pause" || pending.Action == "cancel") {
+				j.state("paused", "check stopped before publication recovery")
+				if pending.Action == "cancel" {
+					j.state("cancelled", "check cancelled before publication recovery")
+				}
+				q.save(*j)
+				return
+			}
+		}
+	}
+	if turn.Status == "completed" && r.staged() && j.checking() && !j.CI.HandoffRetry && !stageResult.MatchString(lastLine(j.Evidence)) {
 		if err := r.recoverPublication(ctx, j); err != nil {
 			j.stopCI(err.Error())
 			q.save(*j)
@@ -219,6 +231,17 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		j.state("cancelled", "issue no longer eligible")
 		q.save(j)
 		return nil
+	}
+	if r.staged() && j.CI != nil && j.Request != nil {
+		if !deliveryAllowed(r, j, t, q.list()) {
+			if j.checking() && j.CI.Manual && !j.CI.HandoffRetry {
+				j.CI.AssessmentOnly = true
+			} else {
+				j.stopCI("delivery held or not authorized")
+				q.save(j)
+				return nil
+			}
+		}
 	}
 	if j.CandidateMR > 0 && r.Tracker != "fixture" {
 		m, err := r.mr(ctx, j.CandidateMR)

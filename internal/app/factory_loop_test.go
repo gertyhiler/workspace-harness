@@ -144,6 +144,8 @@ func TestLoopGitLabReadback(t *testing.T) {
 	script := `#!/bin/sh
 case "$*" in
  */issues/11) echo '{"iid":11,"state":"opened","labels":["ready-for-human"]}';;
+ */notes/16) cat "$PROOFS/16";;
+ *" --method POST "*) cat "$PROOFS/16";;
  */notes/14) cat "$PROOFS/14";;
  */notes/15) cat "$PROOFS/15";;
  */notes\?*) printf '%s' "[$(cat "$PROOFS/14")]";;
@@ -167,6 +169,22 @@ esac
 		t.Fatal(err)
 	}
 	j.CI.Pipeline = snap.Pipeline
+	// An empty feed and lost final report must produce a verified blocker.
+	fallback := j
+	fc := *j.CI
+	fallback.CI = &fc
+	fallback.Thread = "checker"
+	write(t, filepath.Join(dir, "14"), "")
+	notice := gitNote{ID: 16, IID: j.MR, Author: r.Owner, Kind: "MergeRequest", Body: j.receipt() + "BLOCKED\n\n**NO-GO · BLOCKED**\nFactory could not verify a published assessment. Check the evidence before handoff."}
+	write(t, filepath.Join(dir, "16"), ticketData(notice))
+	if err = r.recoverPublication(ctx, &fallback); err != nil {
+		t.Fatal(err)
+	}
+	fallback.handoffCI(r)
+	q.pollCI(ctx, r, &fallback)
+	if fallback.State != "waiting_input" || fallback.CI.Note != 16 {
+		t.Fatal(fallback.Reason)
+	}
 	n := loopNote(t, r, &j, "reviewer", "GO", 14)
 	write(t, filepath.Join(dir, "14"), ticketData(n))
 	j.Evidence = ""

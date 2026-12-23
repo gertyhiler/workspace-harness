@@ -27,6 +27,7 @@ func (r route) checkFlow() string {
 func (j factoryJob) approval() string { return fmt.Sprintf("%d %s %s", j.MR, j.CI.Source, j.CI.Target) }
 
 type ciRun struct {
+	AssessmentOnly                                   bool
 	PriorWriter                                      string
 	ResumeRetried                                    bool
 	HandoffRetry                                     bool
@@ -373,6 +374,15 @@ func (j *factoryJob) advanceCI(r route, s ciSnapshot, n *gitNote) {
 			j.stopCI(fmt.Sprintf("blocked; see MR !%d note %d", j.MR, c.Note))
 			return
 		}
+		if c.Manual && c.ReviewNote == 0 && strings.HasPrefix(lastLine(j.Evidence), "GO ") {
+			j.stopCI("manual GO lacks independent review")
+			return
+		}
+		if c.AssessmentOnly {
+			c.Phase = "done"
+			j.state("completed", fmt.Sprintf("assessment only; MR !%d note %d", j.MR, c.Note))
+			return
+		}
 		if strings.HasPrefix(lastLine(j.Evidence), "CHANGES ") {
 			j.repairCI(r, details)
 			return
@@ -460,7 +470,7 @@ func (q queue) pollCI(ctx context.Context, r route, j *factoryJob) {
 		if err == nil {
 			err = r.reviewProof(ctx, *j)
 		}
-		if err == nil && s.Source == c.Source && s.Target == c.Target && s.Pipeline == c.Pipeline && (!r.staged() || c.Manual || c.ReviewNote > 0) && strings.HasPrefix(lastLine(j.Evidence), "GO ") {
+		if err == nil && s.Source == c.Source && s.Target == c.Target && s.Pipeline == c.Pipeline && !c.AssessmentOnly && (!r.staged() || c.ReviewNote > 0) && strings.HasPrefix(lastLine(j.Evidence), "GO ") {
 			var t ticket
 			t, err = r.ticket(ctx, j.Issue)
 			if err == nil && !r.ciHandoffOK(*j, s, t) {
