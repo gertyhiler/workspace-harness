@@ -260,7 +260,7 @@ func (r route) react(ctx context.Context, a activity, emoji string) error {
 func (q queue) consume(ctx context.Context, r route, a activity, preview bool) error {
 	// Release notes are verified by the persisted proof phase. Never also
 	// enqueue them from the activity feed, including after a restart.
-	if r.checkFlow() == "check-release" && a.MR > 0 && strings.HasPrefix(a.Body, receiptPrefix) {
+	if r.releaseCI() && a.MR > 0 && strings.HasPrefix(a.Body, receiptPrefix) {
 		return nil
 	}
 	run, flow, e := r.selectAction(a)

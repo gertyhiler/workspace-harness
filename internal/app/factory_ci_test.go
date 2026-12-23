@@ -13,6 +13,9 @@ func ciFixture(t *testing.T) (route, factoryJob, ciSnapshot) {
 	t.Helper()
 	r := testRoute(t)
 	repo(t, r.Repo)
+	if _, err := gitResult(r.Repo, "checkout", "-b", "issue-11"); err != nil {
+		t.Fatal(err)
+	}
 	sha := git(r.Repo, "rev-parse", "HEAD")
 	r.CI = "check-release"
 	r.Owner = actor{7, "operator"}
@@ -25,7 +28,7 @@ func ciFixture(t *testing.T) (route, factoryJob, ciSnapshot) {
 	if j.State != "waiting_external" || j.slot() || j.MR != 7 || j.Implementer != "author" {
 		t.Fatal(j)
 	}
-	return r, j, ciSnapshot{Source: sha, Target: sha, Pipeline: "https://example.org/jobs/9", Result: "green"}
+	return r, j, ciSnapshot{Source: sha, Target: sha, Assigned: true, Pipeline: "https://example.org/jobs/9", Result: "green"}
 }
 func TestCIWaitRestartAndCapacity(t *testing.T) {
 	r, j, s := ciFixture(t)
@@ -75,7 +78,7 @@ func TestCIReleaseReturn(t *testing.T) {
 	if err := r.validateReceipt(j, n); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"old", strings.Replace(n.Body, "@operator", "@other", 1), strings.Replace(n.Body, "Changes required", "ok", 1)} {
+	for _, bad := range []string{"old", j.receipt() + "CHANGES\n@operator Review: Changes required", strings.Replace(n.Body, "@operator", "@other", 1), strings.Replace(n.Body, "Changes required", "ok", 1)} {
 		x := n
 		x.Body = bad
 		if r.validateReceipt(j, x) == nil {
@@ -88,7 +91,7 @@ func TestCIReleaseReturn(t *testing.T) {
 		t.Fatal("spoof")
 	}
 	j.advanceCI(r, s, &n)
-	if j.State != "queued" || j.Thread != "author" || !strings.Contains(assignment(j, r), "boundary test") {
+	if j.State != "queued" || j.Thread != "author" || !strings.Contains(assignment(j, r), "boundary test") || j.CI.RulePrompt != "findings" {
 		t.Fatal(j)
 	}
 	q, err := openQueue()
@@ -191,9 +194,10 @@ func TestCIGitLabProof(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer q.Close()
-	mr := `{"iid":7,"state":"opened","source_project_id":1,"target_project_id":1,"source_branch":"` + j.Branch + `","target_branch":"target","sha":"` + s.Source + `","head_pipeline":{"id":9,"sha":"` + s.Source + `","status":"success"}}`
+	mr := `{"iid":7,"author":{"id":7,"username":"operator"},"state":"opened","source_project_id":1,"target_project_id":1,"source_branch":"` + j.Branch + `","target_branch":"target","sha":"` + s.Source + `","head_pipeline":{"id":9,"sha":"` + s.Source + `","status":"success"}}`
 	script := `#!/bin/sh
 case "$*" in
+ */issues/11) echo '{"iid":11,"state":"opened","labels":["ready-for-human"]}';;
  */notes/18) cat "$NOTE";;
  */branches/target) echo '{"commit":{"id":"` + s.Target + `"}}';;
  */merge_requests/7) echo '` + mr + `';;
@@ -205,6 +209,17 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("NOTE", filepath.Join(dir, "receipt"))
+	for _, bad := range []string{strings.Replace(script, `"id":7`, `"id":9`, 1), strings.Replace(script, "issue-11", "issue-12", 1)} {
+		if err := os.WriteFile(filepath.Join(dir, "glab"), []byte(bad), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if snap, err := r.snapshot(context.Background(), j); err != nil || snap.Result == "green" {
+			t.Fatalf("foreign MR accepted %v %v", snap, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "glab"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
 	q.verify(context.Background(), r, &j)
 	if !j.checking() || j.CI.Polls != 1 {
 		t.Fatal(j)
@@ -232,5 +247,56 @@ func TestCIGithubChecks(t *testing.T) {
 		if s.Result != want || !strings.Contains(s.Pipeline, "job/5") {
 			t.Fatal(s)
 		}
+	}
+}
+
+func TestCIGatesAndTemplate(t *testing.T) {
+	r, j, s := ciFixture(t)
+	r.Repository = "example/project"
+	r.CI = "gated"
+	r.Text["ci-check-release"] = "{issue} {mr.iid} {mr.url} {mr.sha} {branch} {base} {reason}"
+	j.Base = "start"
+	j.advanceCI(r, s, nil)
+	j.CI.Phase = "authorized"
+	j.advanceCI(r, s, nil)
+	text := assignment(j, r)
+	for _, part := range []string{"/-/issues/11", "/-/merge_requests/7", "issue-11", "start", "independent ci-check-release", s.Source} {
+		if !strings.Contains(text, part) {
+			t.Fatal(text)
+		}
+	}
+	if r.ciHandoffOK(j, s, ticket{State: "opened"}) {
+		t.Fatal("missing handoff labels")
+	}
+	s.Draft = true
+	if r.ciHandoffOK(j, s, ticket{State: "opened", Labels: []string{"ready-for-human"}}) {
+		t.Fatal("draft")
+	}
+	r.Tracker = "jira"
+	if r.ciHandoffOK(j, s, ticket{}) || !r.ciHandoffOK(j, s, ticket{QAReady: true, QAComment: true, Assigned: true}) {
+		t.Fatal("QA evidence")
+	}
+	j.Flow = "implement"
+	if !r.ciHandoffOK(j, s, ticket{}) {
+		t.Fatal("draft implementation")
+	}
+	var p githubPR
+	if err := json.Unmarshal([]byte(`{"mergeable":"MERGEABLE","statusCheckRollup":[{"name":"test","status":"COMPLETED","conclusion":"FAILURE"}]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.snapshot().Result == "failed" {
+		t.Fatal("unbound failure")
+	}
+}
+func TestCIConfigIsolation(t *testing.T) {
+	r := testRoute(t)
+	file := filepath.Join(r.Root, ".factory/config.yaml")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, file, string(b)+"\nci_handoff: owner\nrules:\n  overlap:\n    event: ci.completed\n    action: {workflow: delivery}\n")
+	if _, err = factoryRoutes(r.Root); err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Fatal(err)
 	}
 }

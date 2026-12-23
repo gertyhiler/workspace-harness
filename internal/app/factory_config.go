@@ -296,11 +296,18 @@ func factoryRoutes(root string) ([]route, error) {
 				return nil, errors.New("review CI handoff requires GitHub and read-only review")
 			}
 		case "check-release", "gated":
-			if r.codeProvider() != "gitlab" || r.Owner.ID <= 0 || r.Owner.Username == "" || r.Text["check-release"] == "" {
+			if r.codeProvider() != "gitlab" || r.Owner.ID <= 0 || r.Owner.Username == "" || r.Text[r.checkFlow()] == "" {
 				return nil, errors.New("check-release requires GitLab, owner and workflow")
 			}
 		default:
 			return nil, errors.New("unsupported ci_handoff")
+		}
+		if r.CI != "" {
+			for _, rule := range r.Rules {
+				if normalized(rule.Event) == "ci.completed" && (rule.Enabled == nil || *rule.Enabled) {
+					return nil, errors.New("ci.completed rules conflict with ci_handoff")
+				}
+			}
 		}
 		if err := r.prepareRules(); err != nil {
 			return nil, err
