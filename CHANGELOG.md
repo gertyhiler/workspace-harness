@@ -2,6 +2,13 @@
 
 User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
 
+## [0.17.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.17.0) · 2026-12-23
+
+- Opt into [separate GitLab review and release assessment](docs/workflows/factory.md#separate-gitlab-review-and-release-assessment). Verify published verdicts, return actionable findings to the implementer and check the actual handoff before completion.
+- Recover a rejected repair session after verifying the previous turn and checkout. Inspect legacy jobs with `wh factory reconcile`.
+- Support OpenCode 1.19.6 and 2.5.1 with one adapter. Reinstall the managed plugin from the same executable path. Local edits remain protected.
+- Migration: staged `check-release` CLI requests require both `--mr` and `--sha`. Register all staged workflows before initialization. Review any existing workflow named `ci-review` before upgrading.
+
 ## [0.16.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.16.0) · 2026-12-23
 
 - Hand off pending CI to [Factory](docs/workflows/factory.md#ci-handoff) without keeping a model turn or slot. Repair failures in the original thread. Verify the exact candidate in a separate review thread.

@@ -339,3 +339,17 @@ A rejected repair resume may recover in a fresh implementer thread only
 after an explicit writer conflict, a completed last turn handing off the
 exact MR and SHA, and a clean matching checkout. Active or uncertain work
 is never replayed. The previous writer ID remains in the job history.
+
+Manual checks can publish an assessment without permission to implement.
+A paused delivery or restricted owner command cannot start repairs or
+handoff. Only a matching independent review recorded by Factory can support
+a manual GO. For CLI requests always pass `--mr IID --sha FULL_SHA`.
+A missing receipt can request a review on an authorized delivery.
+
+The internal CHANGES receipt uses the configured trusted comment rule.
+For external human feedback, explicitly set `return_to_delivery: true` on
+an implementer prompt rule for trusted reviewers to re-enter this loop.
+Use a requested-changes event or an owner mention and the exact marker
+`Review: Changes required`. Ordinary comments retain their configured prompt.
+After a policy change, inspect `wh factory plan` and follow the offline
+initialization procedure before restarting the daemon.
