@@ -159,6 +159,9 @@ func (c *codexClient) prepare(j *factoryJob, pol policy) error {
 }
 func (c *codexClient) begin(j *factoryJob, r route, pol policy) error {
 	label := "Factory · " + r.ID + " " + j.Issue + " · " + j.Flow
+	if j.checking() {
+		label += " · " + r.checkFlow()
+	}
 	prompt := assignment(*j, r)
 	args := obj{"threadId": j.Thread, "input": []obj{{"type": "text", "text": prompt}}}
 	if pol.Effort != "" {
@@ -219,14 +222,14 @@ func assignment(j factoryJob, r route) string {
 	if j.Event != nil {
 		return eventPrompt(j, r, ref)
 	}
-	prompt := strings.TrimSpace(strings.NewReplacer("{mr.iid}", fmt.Sprint(j.CandidateMR), "{mr.sha}", j.CandidateSHA, "{issue}", ref, "{branch}", j.Branch, "{base}", j.Base, "{target}", r.Target, "{reviewer}", r.Reviewer, "{reason}", j.Reason).Replace(r.Text[j.Flow]))
+	prompt := j.render(r, ref, r.Text[j.Flow], j.CandidateMR, j.CandidateSHA)
 	if j.Request != nil && j.Request.Prompt != "" {
 		prompt += "\nOwner instruction: " + j.Request.Prompt
 	}
 	if j.implementation() && j.InitialBranch != "" && j.Branch == j.InitialBranch {
 		prompt += fmt.Sprintf("\nFactory created temporary branch %s. After reading the task and project branch rules, before implementation rename this branch in place with git branch -m to the project's task branch name. Keep the same linked worktree. Do not switch branches, overwrite another branch or push the temporary name. Stop on a collision.", j.Branch)
 	}
-	return prompt
+	return j.ciPrompt(r, ref, prompt)
 }
 
 // The shared server also sends unrelated events with scalar status fields.
@@ -236,4 +239,16 @@ func (s *runtimeStatus) UnmarshalJSON(b []byte) error {
 	}
 	type plain runtimeStatus
 	return json.Unmarshal(b, (*plain)(s))
+}
+
+func (j factoryJob) render(r route, ref, text string, mr int, sha string) string {
+	change := ""
+	if mr > 0 {
+		path := "/-/merge_requests/"
+		if r.codeProvider() == "github" {
+			path = "/pull/"
+		}
+		change = fmt.Sprintf("https://%s/%s%s%d", r.Host, r.Repository, path, mr)
+	}
+	return strings.TrimSpace(strings.NewReplacer("{mr.url}", change, "{mr.iid}", fmt.Sprint(mr), "{mr.sha}", sha, "{issue}", ref, "{branch}", j.Branch, "{base}", j.Base, "{target}", r.Target, "{reviewer}", r.Reviewer, "{reason}", j.Reason).Replace(text))
 }

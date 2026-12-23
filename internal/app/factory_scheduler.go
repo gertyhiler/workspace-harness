@@ -85,6 +85,12 @@ func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64,
 
 func (q queue) handle(j *factoryJob, r route) {
 	a := j.Action
+	if j.CI != nil && j.CI.Phase == "approval" && j.State == "waiting_input" && r.CI == "gated" && a == "authorize "+j.approval() {
+		j.CI.Phase = "authorized"
+		j.CI.Since = time.Now().Unix()
+		j.Due = 0
+		j.state("waiting_external", "verify authorized check-release candidate")
+	}
 	switch a {
 	case "boost":
 		j.Boost = true
@@ -100,6 +106,21 @@ func (q queue) handle(j *factoryJob, r route) {
 	case "resume", "reopen", "fresh":
 		if j.Turn != "" {
 			return
+		}
+		if j.CI != nil && a != "reopen" {
+			if j.CI.Phase == "wait" || j.CI.Phase == "proof" || j.CI.Phase == "authorized" {
+				j.Due = 0
+				j.state("waiting_external", "resume CI verification")
+				break
+			}
+			if j.CI.Phase == "approval" {
+				j.state("waiting_input", "owner approval required")
+				break
+			}
+			if a == "fresh" || j.CI.Phase == "blocked" || j.CI.Phase == "done" {
+				j.state("waiting_input", "inspect CI binding before a new activation")
+				break
+			}
 		}
 		if j.AwaitPR && a != "reopen" {
 			j.Due = 0
@@ -124,6 +145,16 @@ func (q queue) handle(j *factoryJob, r route) {
 		j.Seconds = 0
 		if a == "fresh" {
 			j.Tokens = 0
+		}
+		if a == "reopen" && j.CI != nil {
+			j.CI = nil
+			j.ReviewRounds = 0
+			j.ReviewSHA = ""
+			j.Implementer = ""
+			j.ReviewThread = ""
+			j.Thread = ""
+			j.MR = 0
+			j.Evidence = ""
 		}
 		if a == "reopen" && (r.Tracker == "github" || r.codeProvider() == "github" || r.Board != nil) {
 			j.CardHead = ""
@@ -228,7 +259,11 @@ func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir 
 				}
 			}
 			if busy[j.Key] {
-				s.take(j, r)
+				if j.State == "waiting_external" {
+					s.issues[j.Route+"/"+j.Issue] = true
+				} else {
+					s.take(j, r)
+				}
 				js[i].State = "busy"
 				continue
 			}
@@ -243,6 +278,9 @@ func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir 
 					launch(j.Key, func() error { q.follow(ctx, r, &j); return nil })
 				}
 				continue
+			}
+			if j.State == "waiting_external" && j.CI != nil {
+				s.issues[j.Route+"/"+j.Issue] = true
 			}
 			if j.slot() {
 				s.take(j, r)

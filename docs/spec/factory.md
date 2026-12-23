@@ -108,7 +108,9 @@ Manual workflow names come from Markdown filenames. The built-in names `triage`,
 
 A workflow defines the next actor and which tracker updates are permitted. Private engineering questions go to the operator in Codex. Post to a tracker only where the workflow authorizes it. Removing Draft, merging and releasing each require applicable authority. Honor any narrower task-specific handoff.
 
-Example of `workflows/delivery.md` for a review handoff.
+The optional [CI handoff](../workflows/factory.md#ci-handoff) replaces the waiting step for Factory implementation and delivery jobs. An explicit final turn marker transfers ownership. Store the issue, author thread, change, source and target revisions, pipeline references, stage counters and decision in one durable job. No waiting slot or model call is permitted. Reject competing CI event rules, stale verdicts and replays. Preserve project admission, publication, label and QA gates. Gated routes require an owner decision on the displayed candidate before independent verification.
+
+Example of `workflows/delivery.md` for a review handoff without scheduler-managed CI.
 
 > Follow the selected checkout's instructions. Reproduce the issue, implement the agreed change, run required checks and independent review, then address findings. Publish the candidate under the project's delivery rules. Wait for required CI on that candidate. When authorized, remove Draft and request review. Record the handoff, replace the dispatch label with the review label and return the candidate identity, evidence and next actor. Stop before merge.
 

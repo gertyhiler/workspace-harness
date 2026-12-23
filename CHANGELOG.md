@@ -2,6 +2,11 @@
 
 User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
 
+## [0.16.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.16.0) · 2026-12-23
+
+- Hand off pending CI to [Factory](docs/workflows/factory.md#ci-handoff) without keeping a model turn or slot. Repair failures in the original thread. Verify the exact candidate in a separate review thread.
+- Opt into owner-gated release checks, verified GitLab verdicts and per-stage counters. Existing routes retain their policy until explicitly updated.
+
 ## [0.15.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.15.0) · 2026-12-22
 
 - Run the optional [Factory](docs/workflows/factory.md) in the WH daemon. One scheduler and database per user, with independent source polling and workspace, group and project limits.

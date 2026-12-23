@@ -38,6 +38,8 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 		j.state("waiting_input", "inspect incomplete turn in codex agents")
 	} else if j.InitialBranch != "" && j.Branch == j.InitialBranch {
 		j.state("waiting_input", "temporary branch remains; inspect implementation")
+	} else if j.managedCI(r) {
+		j.handoffCI(r)
 	} else if r.codeProvider() == "github" && j.Event == nil && (j.implementation() || r.Board != nil) {
 		q.finishBoard(ctx, r, j)
 	} else if j.Event != nil || r.Tracker == "fixture" || !j.implementation() && (j.Flow != "triage" || r.Tracker != "gitlab") {
@@ -63,6 +65,10 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 }
 
 func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
+	if j.CI != nil {
+		q.pollCI(ctx, r, j)
+		return
+	}
 	j.Due = time.Now().Unix() + 60
 	if r.codeProvider() == "github" {
 		q.checkBoardPR(ctx, r, j)
@@ -121,8 +127,8 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		q.save(j)
 		return nil
 	}
-	pol := j.executionPolicy(r.Flows[j.Flow])
-	if r.codeProvider() == "github" && j.ReviewSHA != "" {
+	pol := j.turnPolicy(r)
+	if j.CI == nil && r.codeProvider() == "github" && j.ReviewSHA != "" {
 		if !j.AwaitPR && j.Thread != "" && j.Thread == j.Implementer {
 			j.state("waiting_input", "independent review requires a separate thread")
 			q.save(j)
@@ -231,7 +237,24 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		j.Branch = branchName(r, j, t)
 		j.InitialBranch = j.Branch
 	}
-	if pol.Attempts > 0 && j.Attempts >= pol.Attempts {
+	if j.managedCI(r) {
+		if err := j.confirmDispatch(ctx, r); err != nil {
+			j.stopCI(err.Error())
+			q.save(j)
+			return nil
+		}
+		if j.CI == nil {
+			j.CI = &ciRun{Phase: "author"}
+		}
+	}
+	attempts := j.Attempts
+	if j.CI != nil {
+		attempts = j.CI.AuthorTurns
+		if j.checking() {
+			attempts = 0
+		}
+	}
+	if pol.Attempts > 0 && attempts >= pol.Attempts {
 		j.state("failed", "attempt limit")
 		q.save(j)
 		return nil
@@ -250,6 +273,19 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	q.save(j)
 	if e = c.prepare(&j, pol); e != nil {
 		return e
+	}
+	if j.CI != nil {
+		if j.checking() {
+			if j.Thread == j.Implementer {
+				return errors.New("self review forbidden")
+			}
+			j.CI.CheckTurns++
+			j.CI.CheckBaseline = j.CI.CheckTokens
+			j.Tokens = 0
+		} else {
+			j.CI.AuthorTurns++
+			j.Tokens = j.CI.AuthorTokens
+		}
 	}
 	j.state("running", "dispatch intent")
 	q.save(j)
@@ -317,7 +353,7 @@ func (q queue) watch(ctx context.Context, c *codexClient, r route, j *factoryJob
 	}()
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
-	pol := j.executionPolicy(r.Flows[j.Flow])
+	pol := j.turnPolicy(r)
 	last := time.Now()
 	for {
 		select {
@@ -346,6 +382,13 @@ func (q queue) watch(ctx context.Context, c *codexClient, r route, j *factoryJob
 				}
 			case "thread/tokenUsage/updated":
 				j.Tokens = p.TokenUsage.Total.TotalTokens
+				if j.CI != nil {
+					if j.checking() {
+						j.CI.CheckTokens = j.CI.CheckBaseline + j.Tokens
+					} else {
+						j.CI.AuthorTokens = j.Tokens
+					}
+				}
 				q.save(*j)
 			case "turn/completed":
 				if p.Turn.ID != j.Turn {

@@ -279,3 +279,24 @@ projects:
 Preview the project and worktree base before initialization. Configure the project in the same workspace file. Leave Implement sandbox and approval unset to inherit reviewed operator defaults. Keep Triage and Review read-only.
 
 Board projects use field selectors only. Standalone PR card Review requires a final PASS line with the current head SHA. An implementation additionally requires successful checks and a distinct reviewer thread. Open issues must match the repository. Drafts route by area. PR cards support Review only. Done and archived cards are excluded. Pausing requests an interrupt on the next poll. External actions already performed remain in effect. Restore the same selection to resume. The implementation gate checks a non-draft same-repository PR, main target, local head, mergeability and successful reported checks. It runs a separate agent thread and verifies the verdict against the current SHA. This records agent review only. GitHub branch protection and maintainer approval still apply.
+
+## CI handoff
+
+Set `ci_handoff` in workspace, group or project scope. Leave it unset for the legacy workflow. Only Factory implementation and delivery jobs use this protocol. Event commands and standalone agents keep their existing workflows. Inspect the effective mode with `wh factory plan`. Update trusted workflow templates together with configuration while stopped and idle. Remove instructions to wait, deploy or perform release steps from the implementer. Reconcile policy fingerprints before restarting. Preserve all prior decisions, cursors and pending work.
+
+| Mode | After green CI |
+| --- | --- |
+| `review` | GitHub, independent read-only review. The implementer must leave a ready PR. No GitHub approval or publication is inferred. |
+| `gated` | GitLab, stop for explicit owner admission before running the configured check-release workflow. |
+| `check-release` | GitLab, use only with standing permission to run the check and publish the verdict. |
+| `owner` | Stop for owner action without automatic review. |
+
+Subscribe to changes and CI on the same provider. The author finishes tests, review, push, change description and CI launch, then ends the turn with `WAIT_CI 42 <full-source-sha>`. Intermediate pushes do not dispatch anything. Look for the handoff receipt and waiting_external in status. The daemon stores the original thread and change number, reads the current target and pipeline or sorted check references and polls every minute. It reserves the issue without holding a model slot. GitHub requires all reported checks to succeed. GitLab requires a successful head pipeline for the exact source revision. Missing or stale pipelines time out after ten minutes. Inspect cancelled runs at the provider and retry there. Factory never changes runner capacity. Access errors, ambiguous receipts and changed candidates require inspection. Never override a stale result.
+
+For gated projects, review the displayed candidate, then only on explicit owner instruction run
+`wh factory authorize-check TASK MR SOURCE_SHA TARGET_SHA`.
+This admits a check on those inputs only. No merge or deployment authority follows. The scheduler revalidates before dispatch and after the verdict. A changed target invalidates an admitted candidate. A failed pipeline returns the original author with failed job references. Check the updated change again after repair.
+
+Use an approved `check-release` workflow. A configured `ci-check-release` workflow takes precedence for managed checks so manual commands can keep a different publication policy. Avoid overlapping ci.completed rules, which are rejected at load time. Configure the publishing account, trusted reviewers and a single matching comment rule for implementer feedback. The checker verifies the project gates and integration tree, publishes one MR note per verdict when allowed, then reports GO or CHANGES with its note ID. The first line starts with the reserved WH-CI/1 receipt supplied by the scheduler. A GO must include the verified TREE line. Changes must mention the owner and include Review: Changes required with findings. Factory re-reads that exact note and uses the configured event rule. The feed skips reserved receipts to prevent duplicate work. GitLab requires an owner-authored MR on the issue branch, completed issue-label handoff, removal of Draft and any configured reviewer. Jira requires the issue or parent binding, Draft and, for delivery, verified QA assignment, status and comment. Stop if the project requires a decision. Never infer publication from a model report. Uncertain dispatches require operator inspection before retry.
+
+Use `wh factory status --json` for CI phase, pinned inputs, poll count, elapsed completed wait seconds, turn counts and observed thread token totals. For a live wait add elapsed time since Since. Counters reflect observed events, not billing. A poll does not call a model.
