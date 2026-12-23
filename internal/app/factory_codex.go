@@ -160,7 +160,7 @@ func (c *codexClient) prepare(j *factoryJob, pol policy) error {
 func (c *codexClient) begin(j *factoryJob, r route, pol policy) error {
 	label := "Factory · " + r.ID + " " + j.Issue + " · " + j.Flow
 	if j.checking() {
-		label += " · " + r.checkFlow()
+		label += " · " + j.stage(r)
 	}
 	prompt := assignment(*j, r)
 	args := obj{"threadId": j.Thread, "input": []obj{{"type": "text", "text": prompt}}}

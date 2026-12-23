@@ -25,6 +25,7 @@ const factoryHelp = `wh factory · local pilot
   authorize-check TASK MR SOURCE_SHA TARGET_SHA    owner approval for the displayed candidate
   pause|resume|boost|cancel TASK    request scheduler action using full task key
   resume TASK --fresh               use replacement thread after manual inspection
+  reconcile TASK [GO_NOTE_ID] [--apply]         inspect or rebind idle GitLab jobs after upgrading policy
   cleanup --dry-run|--apply          inspect or remove eligible merged checkouts
   explain --project ID (--mr IID | --issue IID) --comment TEXT [--author-id N]  read-only event preview
   version`
@@ -298,6 +299,14 @@ func factoryCLI(args []string) error {
 			secs = 0
 		}
 		return q.serve(ctx, rs, cap, secs)
+	case "reconcile":
+		if len(pos) == 1 {
+			pos = append(pos, "")
+		}
+		if len(pos) != 2 || len(opts) > 0 && (len(opts) != 1 || opts["--apply"] == "") {
+			return errors.New(factoryHelp)
+		}
+		return q.reconcileLoop(ctx, rs, pos[0], pos[1], opts["--apply"] != "")
 	case "inspect", "enqueue":
 		if len(pos) != 1 || cmd == "enqueue" && opts["--workflow"] == "" {
 			return errors.New(factoryHelp)
