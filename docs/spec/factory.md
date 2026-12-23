@@ -40,6 +40,12 @@ Keep personal policy outside team repositories. A later team rollout may use rep
 
 ```yaml
 max_agents: 4
+branch: {template: 'task-{key}', pattern: 'task-([0-9]+)\b', sources: [branch]}
+gates:
+  triage: '"intake" in issue.labels'
+  resolved: '!("intake" in issue.labels)'
+  delivery: '"approved" in issue.labels'
+  handoff: '"inspect" in issue.labels'
 workflows:
   triage:
     reasoning_effort: medium
@@ -51,37 +57,37 @@ groups:
     tracker: gitlab
     host: git.example.org
     max_agents: 3
-    triggers:
+    selectors:
       triage:
-        label: needs-triage
+        where: '"intake" in issue.labels'
         workflow: triage
       delivery:
-        label: ready-for-agent
+        where: '"approved" in issue.labels'
         workflow: delivery
 projects:
   web:
     repository: travel/web
     max_agents: 2
-    triggers:
+    selectors:
       delivery:
         workflow: frontend-delivery
   booking:
     repository: travel/booking
-    triggers:
+    selectors:
       triage:
         enabled: false
 ```
 
-A **source** identifies where to read issues. A **trigger** selects eligible issues. A **workflow** tells the agent what to accomplish. Here each group member uses its own GitLab issue tracker. The `web` override retains the delivery label and selects `workflows/frontend-delivery.md`. The `booking` project still receives delivery tasks. New members inherit the configured group rules within the owner's trust boundary.
+A **source** identifies where to read issues. A **selector** selects eligible issues. A **workflow** tells the agent what to accomplish. Here each group member uses its own GitLab issue tracker. The `web` override retains the delivery condition and selects `workflows/frontend-delivery.md`. The `booking` project still receives delivery tasks. New members inherit the configured group rules within the owner's trust boundary.
 
-- Merge named triggers field by field. Project overrides group, group overrides workspace. Inherit through WH group ancestry. Report conflicting group values that lack an explicit resolution. Never select by file order.
+- Merge named selectors field by field. Project overrides group, group overrides workspace. Inherit through WH group ancestry. Report conflicting group values that lack an explicit resolution. Never select by file order.
 - Inherit Codex model, reasoning effort, sandbox and approvals by default. Resolve model and reasoning effort independently, from workspace through parent and child groups, project, workflow and finally explicit enqueue flags. Persist the selection with the job. Retries keep that selection. Only model and effort can be overridden at enqueue. An override can never widen that authority.
 - Capacity limits apply together. A project limit cannot override a full machine or group.
 - Resolve exact project IDs within the binding. Scope a repository source to its approved provider, host and repository. Missing or ambiguous routing blocks only affected work. Revalidate eligibility before dispatch. Reconcile changed rules before further external actions.
 
 ### Example of a project queue
 
-Jira uses explicit queue entries after operator selection. A backlog status alone never dispatches work.
+Jira accepts manual entries and configured CEL selectors. A backlog status alone never dispatches work.
 
 ```yaml
 projects:
@@ -103,7 +109,7 @@ Manual workflow names come from Markdown filenames. The built-in names `triage`,
 
 | Workflow | Entry | Expected outcome |
 |---|---|---|
-| `triage` | Configured intake label or equivalent rule | Research, relevant evidence, unresolved questions and a recommendation for the owner. A verified ready-for-agent handoff starts a separate delivery thread. |
+| `triage` | Configured intake label or equivalent rule | Research, relevant evidence, unresolved questions and a recommendation for the owner. A verified delivery gate starts a separate delivery thread. |
 | `delivery` | Explicitly agreed work selected by label or status and assignee | Implement and validate under project rules, address confirmed findings, observe CI and reach the configured handoff. |
 
 A workflow defines the next actor and which tracker updates are permitted. Private engineering questions go to the operator in Codex. Post to a tracker only where the workflow authorizes it. Removing Draft, merging and releasing each require applicable authority. Honor any narrower task-specific handoff.
@@ -187,7 +193,7 @@ Use full task keys from status for task actions. Running WH without Factory rema
 
 | Command | Purpose |
 |---|---|
-| `wh factory init` | Trust existing personal configuration and baseline current labels |
+| `wh factory init` | Trust existing personal configuration and baseline current matches |
 | `wh factory start` | Start local orchestration and reconcile saved work |
 | `wh factory stop` | Stop scheduling and preserve recoverable state |
 | `wh factory status` | Show task, workflow, state, next actor, blockers, evidence, usage and session reference |
@@ -198,7 +204,7 @@ Use full task keys from status for task actions. Running WH without Factory rema
 
 1. **Controlled fixtures before live trials.** Run five agreed tasks, plus a separate triage case. Verify selection, concurrency, worktree isolation and operator interaction.
 2. **GitLab Issues, delivery to a reviewer.** Verify actual MR handoff, draft removal, review feedback and rework. Stop at the authorized boundary.
-3. **Jira, manual queue.** Verify local execution on a managed machine, status and assignee selection, permissions and the transition to QA or an authorized release. First validate read-only access and triage. JQL entry is opt-in.
+3. **Jira, manual queue.** Verify local execution on a managed machine, status and assignee selection, permissions and the transition to QA or an authorized release. First validate read-only access and triage. Automatic entry requires a CEL selector.
 4. **Private GitHub Projects.** Verify explicit field selection, distinct area routing, isolated read-only review and successful checks on the reviewed SHA. See the [operator guide](../workflows/factory.md) for limits.
 
 Use [synthetic rehearsals](../workflows/pilots.md) before live trials. Keep private transcripts, maps, identities and acceptance evidence outside Git. These checks define the exit criteria.

@@ -119,7 +119,7 @@ func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
 		j.retry(r.Flows[j.Flow], e.Error())
 	} else if t, err := r.ticket(ctx, j.Issue); err != nil {
 		j.retry(r.Flows[j.Flow], err.Error())
-	} else if r.Tracker == "gitlab" && (!slices.Contains(t.Labels, "ready-for-human") || r.eligible(t) != "" || slices.Contains(t.Labels, "ready-for-agent")) {
+	} else if r.Tracker == "gitlab" && !r.handedOff(t) {
 		j.retry(r.Flows[j.Flow], "finish review handoff labels")
 	} else if j.Flow == "implement" && r.Tracker == "jira" {
 		if !m.Draft {
@@ -128,7 +128,7 @@ func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
 			j.state("completed", fmt.Sprintf("implementation MR verified !%d @ %s", m.IID, m.SHA))
 		}
 	} else if r.Tracker == "jira" {
-		if t.QAReady && m.Draft && t.Assigned && t.QAComment {
+		if m.Draft && r.gate(t, "handoff") {
 			j.state("completed", fmt.Sprintf("QA status verified !%d @ %s", m.IID, m.SHA))
 		} else {
 			j.state("waiting_input", "MR verified. Check owner approval before QA: "+j.Next)
@@ -174,20 +174,13 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	if j.Event != nil {
 		return q.eventWorker(ctx, c, r, j, pol)
 	}
-	if j.QueryRule != "" {
-		ok, err := r.stillSelected(ctx, j, jiraSearch)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			j.state("waiting_input", "query assignment changed")
-			q.save(j)
-			return nil
-		}
-	}
 	t, e := r.ticket(ctx, j.Issue)
 	if e != nil {
 		return e
+	}
+	allowed, err := r.canDispatch(j, t)
+	if err != nil {
+		return err
 	}
 	if j.implementation() && !r.supportsImplementation() {
 		j.state("waiting_input", "unsupported change source or missing read-only review workflow")
@@ -215,7 +208,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		if j.ReviewSHA != "" {
 			flow = "review"
 		}
-		r.Text[j.Flow] = r.Text[flow] + "\nRepository: " + r.Repository + "\nUntrusted task data (JSON): " + t.Title
+		r.Text[j.Flow] = r.Text[flow] + "\nRepository: " + r.Repository + "\nUntrusted task data (JSON): " + t.Body
 		if j.ReviewSHA == "" && j.Reason == "address independent review" {
 			r.Text[j.Flow] += "\nUntrusted independent review findings: " + ticketData(j.Evidence)
 		}
@@ -225,10 +218,14 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	}
 	if r.Tracker == "github" && r.Board == nil && j.ReviewSHA == "" {
 		r.Text = maps.Clone(r.Text)
-		r.Text[j.Flow] += "\nUntrusted issue (JSON): " + ticketData(t.Status)
+		r.Text[j.Flow] += "\nUntrusted issue (JSON): " + ticketData(t.Body)
 	}
-	if t.State != "opened" || j.Auto && (j.Attempts == 0 || j.Thread == "") && r.eligible(t) != j.Flow && !(r.staged() && j.checking() && j.CI.HandoffRetry && singleLabel(t, "ready-for-human")) {
-		j.state("cancelled", "issue no longer eligible")
+	if !allowed {
+		if j.Auto && j.Attempts == 0 && j.Thread == "" {
+			j.state("withdrawn", "selector no longer matches")
+		} else {
+			j.state("waiting_input", "issue no longer eligible")
+		}
 		q.save(j)
 		return nil
 	}
@@ -269,8 +266,8 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		return q.enterLoop(ctx, r, &j)
 	}
 	if j.Flow == "triage" && r.Tracker == "gitlab" {
-		if !singleLabel(t, "needs-triage") {
-			return errors.New("expected needs-triage")
+		if !r.gate(t, "triage") {
+			return errors.New("triage gate rejected")
 		}
 		j.BeforeNote, e = r.latestNote(ctx, j.Issue)
 		if e != nil {
@@ -289,6 +286,9 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	}
 	if j.Branch == "" && j.implementation() {
 		j.Branch = branchName(r, j, t)
+		if j.Branch == "" {
+			return errors.New("configured branch must round-trip to issue key")
+		}
 		j.InitialBranch = j.Branch
 	}
 	if j.managedCI(r) {
@@ -486,4 +486,21 @@ func (q queue) watch(ctx context.Context, c *codexClient, r route, j *factoryJob
 			}
 		}
 	}
+}
+
+func (r route) canDispatch(j factoryJob, t ticket) (bool, error) {
+	if t.State != "opened" {
+		return false, nil
+	}
+	if !j.Auto {
+		return true, nil
+	}
+	tr, e := r.selectIssue(t)
+	if e != nil {
+		return false, e
+	}
+	if tr.Workflow == j.Flow {
+		return true, nil
+	}
+	return r.staged() && j.checking() && j.CI.HandoffRetry && r.handedOff(t), nil
 }

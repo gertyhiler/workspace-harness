@@ -18,8 +18,7 @@ func normalized(k string) string {
 		return "review.submitted"
 	case "gitlab.mr.approved":
 		return "review.approved"
-	case "jira.entered":
-		return "issue.entered"
+
 	}
 	return k
 }
@@ -53,18 +52,6 @@ func (r route) validateEvent(v eventRule) error {
 	}
 	if (factoryJob{Flow: v.Action.Workflow}).implementation() && !r.supportsImplementation() {
 		return errors.New("unsupported implementation source")
-	}
-	if kind == "issue.entered" {
-		if v.Action.RequireApproval || v.Action.RequireOwnerMR || v.Action.Session != "" || v.Action.Reaction != "" || v.Action.Busy != "" || v.Subject == "change" {
-			return errors.New("JQL supports a named workflow only")
-		}
-		if v.JQL == "" || r.Tracker != "jira" || v.Action.Workflow == "" {
-			return errors.New("issue.entered requires Jira, JQL and workflow")
-		}
-		return nil
-	}
-	if v.JQL != "" {
-		return errors.New("JQL requires issue.entered")
 	}
 	if kind == "ci.completed" && (v.Action.Workflow == "" || v.Action.Busy == "interrupt") {
 		return errors.New("CI requires a named, non-interrupting workflow")

@@ -66,7 +66,7 @@ func choose(js []factoryJob, rs routes, s slots, cap int, last map[string]int64,
 			continue
 		}
 		if j.implementation() && slices.ContainsFunc(js, func(other factoryJob) bool {
-			return other.Route == j.Route && other.Issue == j.Issue && other.Flow == "triage" && other.State != "completed" && other.State != "cancelled" && !(r.Board != nil && other.State == "paused")
+			return other.Route == j.Route && other.Issue == j.Issue && other.Flow == "triage" && other.State != "completed" && other.State != "cancelled" && other.State != "withdrawn" && !(r.Board != nil && other.State == "paused")
 		}) {
 			continue
 		}

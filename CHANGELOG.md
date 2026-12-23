@@ -2,6 +2,12 @@
 
 User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
 
+## [0.18.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.18.0) · 2026-12-23
+
+- **Breaking Factory change.** Before upgrading, stop scheduling and [migrate trusted routes](docs/workflows/factory.md#selector-migration). Legacy triggers and user JQL are rejected. Keep the previous binary for rollback.
+- Use typed CEL selectors across GitLab, Jira, GitHub Issues and private Projects. Configure field bindings, gates, branch conventions and feedback in workspace YAML.
+- Preserve event cursors, holds and job identities while baselining the reviewed selection. Issue polling uses overlapping updates and regular full reconciliation.
+
 ## [0.17.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.17.0) · 2026-12-23
 
 - Opt into [separate GitLab review and release assessment](docs/workflows/factory.md#separate-gitlab-review-and-release-assessment). Verify published verdicts, return actionable findings to the implementer and check the actual handoff before completion.

@@ -273,7 +273,7 @@ func TestCIGatesAndTemplate(t *testing.T) {
 		t.Fatal("draft")
 	}
 	r.Tracker = "jira"
-	if r.ciHandoffOK(j, s, ticket{}) || !r.ciHandoffOK(j, s, ticket{QAReady: true, QAComment: true, Assigned: true}) {
+	if r.ciHandoffOK(j, s, ticket{}) || !r.ciHandoffOK(j, s, ticket{Labels: []string{"ready-for-human"}}) {
 		t.Fatal("QA evidence")
 	}
 	j.Flow = "implement"

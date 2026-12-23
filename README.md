@@ -2,7 +2,7 @@
 
 **One map for the repositories you work on together.** WH is an offline-first CLI for developers and coding agents. Start in a frontend checkout, find the service that owns reservations and check which worktree you are about to edit.
 
-[v0.17.0 · Early Access](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.17.0) · [Install](#install) · [Setup prompt](#setup-prompt) · [Manual setup](#manual-setup) · [Commands](#commands) · [Русский](README.ru.md)
+[v0.18.0 · Early Access](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.18.0) · [Install](#install) · [Setup prompt](#setup-prompt) · [Manual setup](#manual-setup) · [Commands](#commands) · [Русский](README.ru.md)
 
 [Factory](docs/workflows/factory.md) is included on macOS and Linux. Enable it per workspace to track CI, route changes back to the implementer and verify GitLab review handoff.
 

@@ -12,10 +12,10 @@ import (
 )
 
 type eventRule struct {
-	Event, When, JQL string
-	Subject          string `json:",omitempty"`
-	Enabled          *bool
-	Action           ruleAction
+	Event, When string
+	Subject     string `json:",omitempty"`
+	Enabled     *bool
+	Action      ruleAction
 }
 type ruleAction struct {
 	ReturnToDelivery                                   bool `yaml:"return_to_delivery,omitempty" json:",omitempty"`
@@ -134,10 +134,7 @@ func (r route) matches(rule eventRule, a activity) (bool, error) {
 		return false, nil
 	}
 	// Run expressions only inside the locally authorized actor boundary.
-	if rule.JQL != "" && a.Kind != "jira.entered" {
-		return false, nil
-	}
-	if a.Kind != "jira.entered" && a.Kind != "ci.completed" && (a.Author.ID <= 0 || a.Author.ID != r.Owner.ID && !slices.Contains(r.Trusted, a.Author.ID)) {
+	if a.Kind != "ci.completed" && (a.Author.ID <= 0 || a.Author.ID != r.Owner.ID && !slices.Contains(r.Trusted, a.Author.ID)) {
 		return false, nil
 	}
 	return r.evaluate(rule, a, subject, id, kind)

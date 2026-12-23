@@ -14,8 +14,9 @@ import (
 
 const factoryHelp = `wh factory · local pilot
   plan [--cwd ROOT]                 inspect resolved source settings and policy fingerprints
-  init [--cwd ROOT]                 trust reviewed workspace config and baseline labels
-  preview [--cwd ROOT]              read matching labels without scheduling
+  migrate [--cwd ROOT] [--apply]    preview or install reviewed config.next.yaml and rebind trusted jobs
+  init [--cwd ROOT]                 trust reviewed workspace config and baseline selectors
+  preview [--cwd ROOT]              preview CEL selection without scheduling
   start [--manual-only] [--max-agents N] [--poll SECONDS]   foreground scheduler for initialized roots
   stop                              stop scheduler, leave live Codex turns attached
   status [--json] [--workspace ID] [--group ID] [--project ID]                   durable machine queue
@@ -123,7 +124,7 @@ func factoryCLI(args []string) error {
 	defer q.Close()
 	ctx := context.Background()
 	switch cmd {
-	case "init", "preview", "workflows", "plan":
+	case "migrate", "init", "preview", "workflows", "plan":
 		cwd := opts["--cwd"]
 		if cwd == "" {
 			cwd = "."
@@ -131,6 +132,12 @@ func factoryCLI(args []string) error {
 		s, e := openSession(cwd)
 		if e != nil {
 			return e
+		}
+		if cmd == "migrate" {
+			if len(pos) > 0 {
+				return errors.New(factoryHelp)
+			}
+			return q.migrateSelectors(ctx, s.Root, opts["--apply"] != "")
 		}
 		if cmd == "workflows" {
 			names, err := workflowNames(s.Root)
@@ -346,7 +353,7 @@ func factoryCLI(args []string) error {
 			return errors.New("issue closed")
 		}
 		if opts["--fresh"] != "" {
-			if choice.CandidateMR != 0 || opts["--workflow"] != "triage" || r.Tracker != "gitlab" || !singleLabel(t, "needs-triage") {
+			if choice.CandidateMR != 0 || opts["--workflow"] != "triage" || r.Tracker != "gitlab" || !r.gate(t, "triage") {
 				return errors.New("expected an open GitLab triage")
 			}
 			unlock, err := inputLock(factoryDir(), "scheduler")

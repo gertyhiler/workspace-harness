@@ -137,9 +137,6 @@ func (q queue) enqueue(r route, id, flow string, auto bool) (string, error) {
 }
 
 func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection) (string, error) {
-	return q.enqueueFrom(r, id, flow, auto, choice, "")
-}
-func (q queue) enqueueFrom(r route, id, flow string, auto bool, choice selection, query string) (string, error) {
 	if (factoryJob{Flow: flow}).implementation() && !r.supportsImplementation() {
 		return "", errors.New("unsupported implementation handoff")
 	}
@@ -151,7 +148,7 @@ func (q queue) enqueueFrom(r route, id, flow string, auto bool, choice selection
 		key += fmt.Sprintf("/mr-%d/%s", choice.CandidateMR, choice.CandidateSHA)
 	}
 	now := time.Now().Unix()
-	j := factoryJob{QueryRule: query, selection: choice, Key: key, Issue: id, Flow: flow, Auto: auto, Route: r.key(), Created: now, Policy: r.digest()}
+	j := factoryJob{selection: choice, Key: key, Issue: id, Flow: flow, Auto: auto, Route: r.key(), Created: now, Policy: r.digest()}
 	if r.Text[flow] == "" {
 		effective, hash, e := r.manual(flow)
 		if e != nil {
@@ -188,7 +185,7 @@ func (q queue) enqueueFrom(r route, id, flow string, auto bool, choice selection
 				if choice.Model != "" && choice.Model != old.Model || choice.Effort != "" && choice.Effort != old.Effort {
 					return "", fmt.Errorf("existing job %s already has %s", key, old.settings())
 				}
-				if auto && old.State == "completed" && old.Policy == r.digest() {
+				if auto && (old.State == "withdrawn" || old.State == "completed") && old.Policy == r.digest() {
 					return key, q.action(key, "reopen")
 				}
 				return key, nil

@@ -93,7 +93,7 @@ func TestCanonicalComment(t *testing.T) {
 	}
 }
 func TestSelectorPolicy(t *testing.T) {
-	r := route{scope: scope{Tracker: "gitlab", Triggers: map[string]trigger{"a": {Label: "ready", Workflow: "implement", When: `event.type == "label.added" && event.label == "ready" && event.subject.status == "Todo"`}}}}
+	r := route{scope: scope{Tracker: "gitlab", Triggers: map[string]trigger{"a": {Label: "ready", Workflow: "implement", When: `"ready" in issue.labels && issue.status == "Todo"`}}}}
 	x := ticket{Labels: []string{"ready"}, State: "opened", Status: "Todo"}
 	if r.eligible(x) != "implement" {
 		t.Fatal("selector")
@@ -139,42 +139,37 @@ func TestQueryRecheckAndConflicts(t *testing.T) {
 	r := testRoute(t)
 	r.Tracker = "jira"
 	r.Prefix = "EX"
-	rule := eventRule{Event: "issue.entered", When: "true", JQL: "project = EX", Action: ruleAction{Workflow: "triage"}}
-	r.Rules = map[string]eventRule{"assigned": rule}
+	rule := trigger{When: `issue.assignee == "user"`, Workflow: "triage"}
+	r.Triggers = map[string]trigger{"assigned": rule}
 	q, e := openQueueAt(t.TempDir())
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer q.Close()
-	ctx := context.Background()
-	var rows []ticket
-	search := func(context.Context, string) ([]ticket, error) { return rows, nil }
-	if e := q.syncQueries(ctx, r, "init", search); e != nil {
+	if e = q.observe(r, map[string]string{}, "init"); e != nil {
 		t.Fatal(e)
 	}
-	rows = []ticket{{Key: "EX-1"}}
-	r.Rules["other"] = rule
-	if e := q.syncQueries(ctx, r, "poll", search); e == nil || len(q.list()) != 0 {
+	x := ticket{Key: "EX-1", Assignee: "user", State: "opened"}
+	r.Gates = nil
+	r.Triggers["other"] = rule
+	m := map[string]string{}
+	if r.collect(m, x) == nil || len(m) > 0 {
 		t.Fatal("ambiguous dispatch")
 	}
-	delete(r.Rules, "other")
+	delete(r.Triggers, "other")
 	for range 2 {
-		if e := q.syncQueries(ctx, r, "poll", search); e != nil {
-			t.Fatal(e)
+		if r.collect(m, x) != nil || q.observe(r, m, "poll") != nil {
+			t.Fatal("poll failed")
 		}
 	}
-	jobs := q.list()
-	if len(jobs) != 1 || jobs[0].QueryRule != "assigned" {
+	if jobs := q.list(); len(jobs) != 1 || !jobs[0].Auto {
 		t.Fatal(jobs)
 	}
-	rows = nil
-	if ok, e := r.stillSelected(ctx, jobs[0], search); e != nil || ok {
+	x.Assignee = ""
+	if r.eligible(x) != "" {
 		t.Fatal("revoked assignment dispatched")
 	}
-	rule.Action.RequireApproval = true
-	if r.validateEvent(rule) == nil {
-		t.Fatal("ignored approval")
-	}
+
 }
 func TestHandoffAuthority(t *testing.T) {
 	r := route{scope: scope{Provider: "jira", Owner: actor{1, "user"}}}
@@ -192,7 +187,7 @@ func TestHandoffAuthority(t *testing.T) {
 	if implementerThread(j) != "author" {
 		t.Fatal("review thread used as writer")
 	}
-	r.Triggers = map[string]trigger{"review": {Label: "Review", Workflow: "review"}}
+	r.Triggers = map[string]trigger{"review": {When: `"Review" in issue.labels`, Workflow: "review"}}
 	j = factoryJob{Flow: "review", CardHead: "abc", Evidence: "PASS abc"}
 	x := ticket{State: "opened", Head: "abc", Labels: []string{"Review"}}
 	if !r.cardPass(j, x) {

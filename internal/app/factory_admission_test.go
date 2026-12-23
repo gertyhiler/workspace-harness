@@ -8,7 +8,7 @@ import (
 
 func TestStageAdmission(t *testing.T) {
 	r, j, s := loopFixture(t)
-	r.Triggers = map[string]trigger{"ready": {Label: "ready-for-agent", Workflow: "delivery"}}
+	r.Triggers = map[string]trigger{"ready": {When: `"ready-for-agent" in issue.labels`, Workflow: "delivery"}}
 	r.Rules["cmd"] = eventRule{Action: ruleAction{Command: "command"}}
 	j.Request = &eventRun{Source: activity{Author: r.Owner}, Rule: "cmd"}
 	j.CI.Manual = true

@@ -10,11 +10,11 @@ import (
 )
 
 func TestBoardRoute(t *testing.T) {
-	r := route{scope: scope{Board: &githubBoard{Areas: []string{"Tools"}}}}
+	r := route{scope: scope{Board: &githubBoard{Partition: "route", Areas: []string{"Tools"}}}}
 	r.Repository = "example/tools"
 	var i boardItem
 	i.ID = "item"
-	i.Area.Name = "Tools"
+	i.Raw = obj{"route": "Tools"}
 	i.Content.Kind = "DraftIssue"
 	if !r.accepts(i) {
 		t.Fatal("private draft")
@@ -29,22 +29,17 @@ func TestBoardRoute(t *testing.T) {
 		t.Fatal("issue")
 	}
 	i.Content.Kind = "PullRequest"
-	i.Factory.Name = "Implement"
-	if r.accepts(i) {
-		t.Fatal("PR implementation")
-	}
-	i.Factory.Name = "Review"
 	if !r.accepts(i) {
 		t.Fatal("PR review")
 	}
-	i.Area.Name = "Other"
+	i.Raw["route"] = "Other"
 	if r.accepts(i) {
 		t.Fatal("wrong area")
 	}
-	i.Area.Name = "Tools"
-	i.Status.Name = "Done"
+	i.Raw = obj{"route": "Tools"}
+	i.IsArchived = true
 	if r.accepts(i) {
-		t.Fatal("already done")
+		t.Fatal("archived item")
 	}
 }
 func TestBoardReview(t *testing.T) {
@@ -124,7 +119,7 @@ func TestBoardWaitResume(t *testing.T) {
 func TestBoardConfig(t *testing.T) {
 	r := testRoute(t)
 	r.Host = "github.com"
-	r.Board = &githubBoard{ID: "project", Areas: []string{"area"}, Active: "active", Status: "status", Result: "result"}
+	r.Board = &githubBoard{ID: "project", Partition: "route", Format: "{state}", Areas: []string{"area"}, Active: "active", Status: "status", Result: "result"}
 	r.Triggers = map[string]trigger{}
 	for _, f := range []string{"implement", "triage", "review"} {
 		r.Triggers[f] = trigger{Label: f, Workflow: f}
@@ -145,7 +140,7 @@ func TestBoardConfig(t *testing.T) {
 		t.Fatal("writable review")
 	}
 	r.Flows["review"] = policy{Sandbox: "read-only"}
-	delete(r.Triggers, "review")
+	r.Triggers = nil
 	if r.validBoard(map[string]bool{}) {
 		t.Fatal("missing review")
 	}
