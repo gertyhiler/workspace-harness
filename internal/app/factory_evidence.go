@@ -87,12 +87,18 @@ func (q queue) startBound(ctx context.Context, r route, j *factoryJob) error {
 func (q queue) importProofs(ctx context.Context, r route, j *factoryJob) {
 	p := j.Run
 	c := p.Candidate
+	p.Proofs = nil
 	for _, name := range r.Steps[p.Step].Requires {
 		var selected stepProof
 		latest := 0
 		for _, old := range q.list() {
 			if old.Key == j.Key || old.Route != j.Route || old.Issue != j.Issue || old.Policy != j.Policy || old.MR != j.MR || old.Run == nil {
 				continue
+			}
+			prior := old.Run.Candidate
+			if old.Run.Step == name && prior.Source == c.Source && prior.Target == c.Target && prior.Pipeline == c.Pipeline && (old.Run.Publishing || old.Run.Intent != "" || old.Run.Pending.Result != "") {
+				selected = stepProof{}
+				break
 			}
 			for _, x := range old.Run.History {
 				if x.Step != name || x.Note <= latest || x.Source != c.Source || x.Target != c.Target || x.Pipeline != c.Pipeline {
@@ -320,12 +326,18 @@ func (q queue) stopped(key string) bool {
 func (q queue) denied(ctx context.Context, r route, j *factoryJob, err error) {
 	if r.Steps[j.step()].Publish {
 		j.Evidence = "BLOCKED — " + err.Error()
-		if _, e := q.publish(ctx, r, j, "BLOCKED"); e != nil {
-			if j.Run.Publishing {
-				return
-			}
-			err = errors.Join(err, e)
+		out := stepResult{Result: "BLOCKED"}
+		j.Run.Pending = out
+		x, e := q.publish(ctx, r, j, out.Result)
+		if e == nil {
+			j.Run.recordProof(x, out)
+			j.advance(r, processEvent{Kind: "workflow.completed", Workflow: j.step(), Result: out.Result, Output: out, Details: j.Evidence}, time.Now().Unix())
+			return
 		}
+		if j.Run.Publishing {
+			return
+		}
+		err = errors.Join(err, e)
 	}
 	j.block(err.Error())
 }
@@ -343,6 +355,9 @@ func (q queue) accept(ctx context.Context, r route, j *factoryJob) error {
 	if step.Kind == "verdict" {
 		if !slices.Contains([]string{"GO", "NO-GO", "BLOCKED"}, out.Result) {
 			out = stepResult{Result: "BLOCKED"}
+		}
+		if p.Manual {
+			q.importProofs(ctx, r, j)
 		}
 		t, err := r.ticket(ctx, j.Issue)
 		allowed, admissionErr := r.canDispatch(*j, t)

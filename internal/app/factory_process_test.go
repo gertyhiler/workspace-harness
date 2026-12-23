@@ -325,6 +325,26 @@ print(json.dumps(n))';;
 	if !j.Run.Notified || j.State != "completed" {
 		t.Fatal(j.Reason)
 	}
+	// A failed second review supersedes the earlier approval on the same pair.
+	again := factoryJob{Key: "another", Policy: r.digest(), Route: r.key(), Issue: j.Issue, MR: j.MR, Flow: "scrutinize", Thread: "reviewer", Turn: "interrupted", State: "running"}
+	again.newRun()
+	again.Run.Intent = again.Turn
+	again.Run.Candidate = j.Run.Candidate
+	again.Run.Counts[again.Flow] = 1
+	q.save(again)
+	q.importProofs(ctx, r, &manual)
+	if len(manual.Run.Proofs) != 0 {
+		t.Fatal("uncertain verdict retained GO")
+	}
+	q.finish(ctx, r, &again, codexTurn{ID: again.Turn, Status: "failed"})
+	if len(again.Run.History) != 1 || again.Run.History[0].Note <= 0 || again.Run.History[0].Result != "BLOCKED" {
+		t.Fatal("missing blocker receipt", again.Reason)
+	}
+	q.importProofs(ctx, r, &manual)
+	if len(manual.Run.Proofs) != 0 {
+		t.Fatal("newer BLOCKED retained GO")
+	}
+
 }
 
 func TestProcessStopAndFailure(t *testing.T) {
