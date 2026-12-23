@@ -19,9 +19,9 @@ max_agents: 3
 branch: {template: 'issue-{key}', pattern: '(?:^|/)issue-([1-9][0-9]*)\b', sources: [branch]}
 feedback: 'Review: Changes required'
 gates:
-  delivery: '"ready-for-agent" in issue.labels && !("needs-triage" in issue.labels) && !("ready-for-human" in issue.labels)'
+  delivery: '("go" in issue.labels || "ready-for-agent" in issue.labels) && !("needs-triage" in issue.labels) && !("ready-for-human" in issue.labels)'
   handoff: '"ready-for-human" in issue.labels && !("ready-for-agent" in issue.labels)'
-  triage: '"needs-triage" in issue.labels'
+  triage: '"needs-triage" in issue.labels || "triage" in issue.labels'
   resolved: 'issue.labels.exists(x,x in ["ready-for-agent","ready-for-human","wontfix","needs-info"])'
 
 groups:

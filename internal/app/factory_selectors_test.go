@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
+	"github.com/google/cel-go/cel"
 )
 
 // Same workflow across three unrelated vocabularies. Only the workspace
@@ -22,9 +22,13 @@ func TestPortableLifecycle(t *testing.T) {
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			r := testRoute(t)
-			r.Tracker = tc.provider
-			if r.Tracker == "github" {
-				r.Board = &githubBoard{}
+			source := map[string]string{
+				"gitlab": "provider: gitlab\nhost: example.org",
+				"jira":   "tracker: jira\nprefix: EX\nhost: example.org",
+				"github": "provider: github\nhost: github.com\nboard: {id: board, partition: field, areas: [studio], active: active, result: result, status: status, format: '{state}'}",
+			}[tc.provider]
+			for _, name := range []string{"implement", "review"} {
+				write(t, filepath.Join(r.Root, ".factory/workflows/"+name+".md"), name)
 			}
 			var fields strings.Builder
 			for name, value := range map[string]string{"intake": tc.first, "build": tc.next, "inspect": tc.end} {
@@ -45,21 +49,19 @@ branch: {template: '%s{key}', pattern: '^%s([A-Za-z0-9_-]+)$', sources: [branch]
 feedback: '%s'
 selectors:
   in: {where: 'issue.fields.intake%s', workflow: triage}
-  work: {where: 'issue.fields.build%s', workflow: delivery}
+  work: {where: 'issue.fields.build%s', workflow: implement}
 gates:
   resolved: "true"
   triage: 'issue.fields.intake%s'
   delivery: 'issue.fields.build%s'
   handoff: 'issue.fields.inspect%s'
 `, fields.String(), tc.branch, tc.branch, tc.feedback, suffix, suffix, suffix, suffix, suffix)
-			r.scope.issuePolicy = issuePolicy{}
-			r.Triggers = nil
-			if e := yaml.Unmarshal([]byte(cfg), &r.scope); e != nil {
+			cfg += "\nworkflows:\n  triage: {sandbox: read-only}\n  review: {sandbox: read-only}\n  implement: {}\nprojects:\n  billing:\n    " + strings.ReplaceAll(source, "\n", "\n    ") + "\n"
+			rr, e := parseFactoryRoutes(r.Root, []byte(cfg))
+			if e != nil {
 				t.Fatal(e)
 			}
-			if e := r.prepareSelectors(); e != nil {
-				t.Fatal(e)
-			}
+			r = rr[0]
 			q, e := openQueue()
 			if e != nil {
 				t.Fatal(e)
@@ -86,7 +88,7 @@ gates:
 				}
 			}
 			jobs := q.list()
-			if len(jobs) != 2 || jobs[0].Flow != "triage" || jobs[1].Flow != "delivery" || !r.handedOff(x) || branchName(r, jobs[1], x) != tc.branch+tc.key {
+			if len(jobs) != 2 || jobs[0].Flow != "triage" || jobs[1].Flow != "implement" || !r.handedOff(x) || branchName(r, jobs[1], x) != tc.branch+tc.key {
 				t.Fatal(jobs)
 			}
 			r.Trusted = []int{9}
@@ -122,7 +124,7 @@ func TestSelectorDiagnostics(t *testing.T) {
 		t.Fatal(e)
 	}
 	m := map[string]string{"7": "delivery"}
-	if r.collect(m, ticket{Key: "7"}) == nil || m["7"] == "" {
+	if r.collect(m, ticket{Key: "7", State: "opened"}) == nil || m["7"] == "" {
 		t.Fatal("missing field lost membership")
 	}
 	if _, e := parseFactoryRoutes(r.Root, []byte("rules:\n  legacy: {jql: unsafe}\n")); e == nil {
@@ -145,16 +147,30 @@ func TestOfflineMigration(t *testing.T) {
 	}
 	defer q.Close()
 	k := r.key()
-	q.set("trust:"+k, "prior")
+	candidate, e := parseFactoryRoutes(r.Root, next)
+	if e != nil {
+		t.Fatal(e)
+	}
+	proof, e := candidate[0].priorDigest(old)
+	if e != nil {
+		t.Fatal(e)
+	}
+	q.set("trust:"+k, proof)
 	q.set("events:"+k, "57")
-	q.save(factoryJob{Route: k, Key: "preserve", State: "paused", Policy: "prior", Thread: "original"})
+	q.save(factoryJob{Route: k, Key: "preserve", State: "paused", Policy: proof, Thread: "original"})
 	q.save(factoryJob{Route: k, Key: "held", State: "waiting_input", Policy: "other"})
 	ctx := context.Background()
+	nextPath := filepath.Join(r.Root, ".factory", "config.next.yaml")
+	write(t, nextPath, strings.Replace(string(next), "example.org", "other.example.org", 1))
+	if q.migrateSelectors(ctx, r.Root, true) == nil {
+		t.Fatal("authority changed")
+	}
+	write(t, nextPath, string(next))
 	if e = q.migrateSelectors(ctx, r.Root, false); e != nil {
 		t.Fatal(e)
 	}
 	b, _ := os.ReadFile(path)
-	if string(b) != string(old) || q.get("trust:"+k) != "prior" {
+	if string(b) != string(old) || q.get("trust:"+k) != proof {
 		t.Fatal("preview mutated state")
 	}
 	if e = q.migrateSelectors(ctx, r.Root, true); e != nil {
@@ -175,5 +191,94 @@ func TestOfflineMigration(t *testing.T) {
 	var m map[string]string
 	if json.Unmarshal([]byte(q.get("seen:"+k)), &m) != nil || len(m) != 0 {
 		t.Fatal(m)
+	}
+}
+
+func TestAdmissionOnEveryAttempt(t *testing.T) {
+	r := testRoute(t)
+	j := factoryJob{Flow: "delivery", Auto: true, Attempts: 3, Thread: "writer"}
+	x := ticket{State: "opened", Key: "7", Labels: []string{"go"}}
+	if ok, e := r.canDispatch(j, x); e != nil || !ok {
+		t.Fatal(e)
+	}
+	env, e := r.issueEnv()
+	if e != nil {
+		t.Fatal(e)
+	}
+	p, e := compileIssue(env, "true")
+	if e != nil {
+		t.Fatal(e)
+	}
+	r.compare = map[string]cel.Program{"delivery": p}
+	if e = r.collect(map[string]string{}, x); e != nil {
+		t.Fatal(e)
+	}
+	r.Gates["delivery"] = "false"
+	if r.collect(map[string]string{}, x) == nil {
+		t.Fatal("missed comparison mismatch")
+	}
+	r.compare = nil
+	if ok, e := r.canDispatch(j, x); e != nil || ok {
+		t.Fatal("retry bypassed gate", e)
+	}
+	r.Gates["delivery"] = "true"
+	m := map[string]string{}
+	for _, state := range []string{"opened", "closed", "opened"} {
+		x.State = state
+		if e := r.collect(m, x); e != nil || (m[x.Key] != "") != (state == "opened") {
+			t.Fatal(state, m, e)
+		}
+	}
+	r.Board = &githubBoard{}
+	r.Gates = nil
+	for _, expr := range []string{`!("held" in issue.labels)`, `issue.status != "paused"`, `issue.assignees.size()==0`} {
+		r.Triggers["ready"] = trigger{When: expr, Workflow: "implement"}
+		if r.prepareSelectors() == nil {
+			t.Fatal(expr)
+		}
+	}
+}
+
+func TestDeltaMatchesCompleteRead(t *testing.T) {
+	r := testRoute(t)
+	prior := map[string]string{"1": "delivery", "2": "delivery"}
+	current := []ticket{
+		{Key: "1", State: "opened", Labels: []string{"go"}},
+		{Key: "2", State: "closed", Labels: []string{"go"}},
+		{Key: "3", State: "opened", Labels: []string{"go"}},
+	}
+	full := map[string]string{}
+	for i, x := range current {
+		if e := r.collect(full, x); e != nil {
+			t.Fatal(e)
+		}
+		if i > 0 {
+			if e := r.collect(prior, x); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	if ticketData(full) != ticketData(prior) || len(full) != 2 {
+		t.Fatal(full, prior)
+	}
+}
+
+func TestJiraNativeFacts(t *testing.T) {
+	r := testRoute(t)
+	r.Tracker = "jira"
+	r.Prefix = "EX"
+	r.Gates = map[string]string{"handoff": `issue.comments.exists(c,c.contains(issue.assignee))`}
+	r.Triggers = map[string]trigger{"a": {Workflow: "triage", When: `issue.assignee == "staff" && "assigned" in issue.labels`}}
+	var x jiraIssue
+	if e := json.Unmarshal([]byte(`{"key":"EX-7","fields":{"status":{"name":"Lane","statusCategory":{"key":"new"}},"assignee":{"name":"staff"},"labels":["assigned"],"comment":{"total":1,"comments":[{"body":"staff"}]}}}`), &x); e != nil {
+		t.Fatal(e)
+	}
+	got, e := r.jiraTicket(x)
+	if e != nil || r.eligible(got) != "triage" || !r.gate(got, "handoff") {
+		t.Fatal(got, e)
+	}
+	x.Fields.Comment.Comments = nil
+	if _, e = r.jiraTicket(x); e == nil {
+		t.Fatal("partial comments")
 	}
 }

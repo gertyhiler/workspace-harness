@@ -8,6 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/google/cel-go/cel"
+	"go.yaml.in/yaml/v3"
 )
 
 // Keep event cursors and queue identities. A config/DB interruption leaves an
@@ -35,6 +38,21 @@ func (q queue) migrateSelectors(ctx context.Context, root string, apply bool) er
 	if len(rr) == 0 {
 		return errors.New("empty migration")
 	}
+	// Optional operator translation of the old selectors. Evaluate only on
+	// the very same records, without a second read or access to credentials.
+	var compare map[string]map[string]string
+	if _, stat := os.Lstat(filepath.Join(root, ".factory", "compare.yaml")); !os.IsNotExist(stat) {
+		data, e := readFactoryFile(root, "compare.yaml", false)
+		if e != nil {
+			return e
+		}
+		if e = yaml.Unmarshal(data, &compare); e != nil {
+			return e
+		}
+		if len(compare) != len(rr) {
+			return errors.New("compare.yaml must cover every route")
+		}
+	}
 	seen := map[string]map[string]string{}
 	prior := map[string]string{}
 	policies := map[string]string{}
@@ -44,10 +62,32 @@ func (q queue) migrateSelectors(ctx context.Context, root string, apply bool) er
 		if prior[k] == "" {
 			return fmt.Errorf("%s: no prior trust, use init for a new route", r.ID)
 		}
+		proof, e := r.priorDigest(old)
+		if e != nil || proof != prior[k] {
+			return fmt.Errorf("%s: migration would change trusted identity, workflow or permissions", r.ID)
+		}
 		policies[k] = r.digest()
 		before := map[string]string{}
 		if raw := q.get("seen:" + k); raw != "" && (json.Unmarshal([]byte(raw), &before) != nil || before == nil) {
 			return errors.New("invalid prior membership")
+		}
+		if compare != nil {
+			entries, ok := compare[r.ID]
+			if !ok || len(entries) == 0 || len(r.Triggers) == 0 {
+				return errors.New("expected comparison expressions and selectors")
+			}
+			env, e := r.issueEnv()
+			if e != nil {
+				return e
+			}
+			r.compare = map[string]cel.Program{}
+			for workflow, expr := range entries {
+				p, e := compileIssue(env, expr)
+				if e != nil {
+					return e
+				}
+				r.compare[workflow] = p
+			}
 		}
 		m := map[string]string{}
 		if len(r.Triggers) > 0 {

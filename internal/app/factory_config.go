@@ -66,9 +66,11 @@ type settings struct {
 	Retain    *int `yaml:"retention_hours"`
 }
 type route struct {
-	since    time.Time
-	previous map[string]string
-	programs map[string]cel.Program
+	compare   map[string]cel.Program
+	groupPath []string
+	since     time.Time
+	previous  map[string]string
+	programs  map[string]cel.Program
 	scope
 	Root, ID, Workspace, Repo string
 	Limits                    map[string]int
@@ -241,6 +243,7 @@ func parseFactoryRoutes(root string, raw []byte) ([]route, error) {
 			}
 			r.overlay(c.Groups[g], root+"/group/"+g)
 		}
+		r.groupPath = groups
 		r.overlay(pr, root+"/"+p.ID)
 		if err := r.resolveSources(); err != nil {
 			return nil, fmt.Errorf("%s: %w", p.ID, err)

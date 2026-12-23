@@ -120,7 +120,9 @@ func (r route) boardItems(ctx context.Context) (map[string]boardItem, map[string
 	}
 	ids := map[string]bool{}
 	for _, f := range n.Fields.Nodes {
-		ids[f.ID] = true
+		if f.ID != "" {
+			ids[f.ID] = true
+		}
 	}
 	if !ids[r.Board.Partition] || !ids[r.Board.Status] || !ids[r.Board.Result] {
 		return nil, nil, errors.New("unknown board field")

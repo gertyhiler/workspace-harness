@@ -185,7 +185,7 @@ func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection
 				if choice.Model != "" && choice.Model != old.Model || choice.Effort != "" && choice.Effort != old.Effort {
 					return "", fmt.Errorf("existing job %s already has %s", key, old.settings())
 				}
-				if auto && old.State == "completed" && old.Policy == r.digest() {
+				if auto && (old.State == "withdrawn" || old.State == "completed") && old.Policy == r.digest() {
 					return key, q.action(key, "reopen")
 				}
 				return key, nil

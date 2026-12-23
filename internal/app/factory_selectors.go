@@ -55,18 +55,25 @@ var fieldName = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
 
 func (r route) issueEnv() (*cel.Env, error) {
 	opts := []cel.EnvOption{}
-	for _, name := range []string{"key", "project", "title", "state", "status", "type", "parent", "assignee"} {
-		opts = append(opts, cel.Variable("issue."+name, cel.StringType))
+	names := []string{"key", "project", "title", "state"}
+	if r.Board != nil {
+		names = append(names, "type")
+	} else {
+		names = append(names, "assignee", "status")
+		for _, n := range []string{"labels", "assignees"} {
+			opts = append(opts, cel.Variable("issue."+n, cel.ListType(cel.StringType)))
+		}
 	}
 	if r.Tracker == "jira" {
+		names = append(names, "type", "parent")
 		opts = append(opts, cel.Variable("issue.comments", cel.ListType(cel.StringType)))
 	}
-	for _, name := range []string{"labels", "assignees"} {
-		opts = append(opts, cel.Variable("issue."+name, cel.ListType(cel.StringType)))
+	for _, name := range names {
+		opts = append(opts, cel.Variable("issue."+name, cel.StringType))
 	}
 	for name, f := range r.Fields {
 		ty := map[string]*cel.Type{"string": cel.StringType, "bool": cel.BoolType}[f.Type]
-		if ty == nil || !fieldName.MatchString(name) || (f.Source.Label == "") == (f.Source.FieldID == "") || f.Source.Label != "" && f.Type != "bool" || len(f.Values) > 0 && f.Type != "string" {
+		if r.Board != nil && f.Source.Label != "" || ty == nil || !fieldName.MatchString(name) || (f.Source.Label == "") == (f.Source.FieldID == "") || f.Source.Label != "" && f.Type != "bool" || len(f.Values) > 0 && f.Type != "string" {
 			return nil, fmt.Errorf("invalid issue field %s", name)
 		}
 		if id := f.Source.FieldID; id != "" && (r.Board == nil && (r.Tracker != "jira" || !fieldName.MatchString(id))) {
@@ -206,6 +213,12 @@ func (r route) gate(t ticket, name string) bool {
 }
 func (r route) selectIssue(t ticket) (trigger, error) {
 	var selected trigger
+	if t.State == "" {
+		return selected, errors.New("missing issue state")
+	}
+	if t.State != "opened" {
+		return selected, nil
+	}
 	vars, e := r.facts(t)
 	if e != nil {
 		return selected, e
@@ -223,6 +236,18 @@ func (r route) selectIssue(t ticket) (trigger, error) {
 		}
 		selected = tr
 	}
+	gate := ""
+	if (factoryJob{Flow: selected.Workflow}).implementation() {
+		gate = "delivery"
+	} else if selected.Workflow == "triage" {
+		gate = "triage"
+	}
+	if expr := r.Gates[gate]; gate != "" && expr != "" {
+		ok, e := r.testIssue(expr, vars)
+		if e != nil || !ok {
+			return trigger{}, e
+		}
+	}
 	return selected, nil
 }
 func (r route) eligible(t ticket) string {
@@ -239,6 +264,28 @@ func (r route) collect(m map[string]string, t ticket) error {
 	tr, e := r.selectIssue(t)
 	if e != nil {
 		return fmt.Errorf("%s: %w", t.Key, e)
+	}
+	if len(r.compare) > 0 && t.State == "opened" {
+		vars, e := r.facts(t)
+		if e != nil {
+			return e
+		}
+		var previous string
+		for name, p := range r.compare {
+			value, _, e := p.Eval(vars)
+			if e != nil {
+				return e
+			}
+			if value.Value() == true {
+				if previous != "" {
+					return errors.New("ambiguous comparison")
+				}
+				previous = name
+			}
+		}
+		if previous != tr.Workflow {
+			return fmt.Errorf("%s: comparison selected %q, candidate selected %q", t.Key, previous, tr.Workflow)
+		}
 	}
 	if t.State == "ineligible" {
 		delete(m, t.Key)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-
 	"slices"
 	"strconv"
 )
@@ -83,7 +82,9 @@ func (r route) githubTicket(ctx context.Context, x githubIssue) (ticket, error) 
 		return ticket{}, e
 	}
 	if tr.Workflow == "" {
-		t.State = "ineligible"
+		if r.compare == nil {
+			t.State = "ineligible"
+		}
 		return t, nil
 	}
 	var events []githubEvent

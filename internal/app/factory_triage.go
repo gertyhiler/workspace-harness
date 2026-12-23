@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-
 	"strings"
 	"time"
 )
@@ -57,10 +56,28 @@ func (q queue) follow(ctx context.Context, r route, j *factoryJob) {
 		j.Reason = "awaiting new triage comment"
 		return
 	}
-	if flow := r.eligible(t); r.gate(t, "delivery") && (flow == "implement" || flow == "delivery") {
-		if _, e = q.enqueue(r, j.Issue, flow, true); e != nil {
-			j.Reason = e.Error()
+	if r.Gates["delivery"] != "" {
+		facts, err := r.facts(t)
+		if err != nil {
+			j.Reason = err.Error()
 			return
+		}
+		delivery, err := r.testIssue(r.Gates["delivery"], facts)
+		if err != nil {
+			j.Reason = err.Error()
+			return
+		}
+		if delivery {
+			tr, err := r.selectIssue(t)
+			if err != nil || !(factoryJob{Flow: tr.Workflow}).implementation() {
+				j.Reason = "delivery requires an unambiguous implementation selector"
+				return
+			}
+			flow := tr.Workflow
+			if _, e = q.enqueue(r, j.Issue, flow, true); e != nil {
+				j.Reason = e.Error()
+				return
+			}
 		}
 	}
 	j.NoteID = id

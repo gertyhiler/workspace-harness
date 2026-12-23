@@ -178,10 +178,9 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	if e != nil {
 		return e
 	}
-	if j.Auto {
-		if _, err := r.selectIssue(t); err != nil {
-			return err
-		}
+	allowed, err := r.canDispatch(j, t)
+	if err != nil {
+		return err
 	}
 	if j.implementation() && !r.supportsImplementation() {
 		j.state("waiting_input", "unsupported change source or missing read-only review workflow")
@@ -221,8 +220,12 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		r.Text = maps.Clone(r.Text)
 		r.Text[j.Flow] += "\nUntrusted issue (JSON): " + ticketData(t.Body)
 	}
-	if t.State != "opened" || j.Auto && (r.Tracker == "jira" || j.Attempts == 0 || j.Thread == "") && r.eligible(t) != j.Flow && !(r.staged() && j.checking() && j.CI.HandoffRetry && r.gate(t, "handoff")) {
-		j.state("cancelled", "issue no longer eligible")
+	if !allowed {
+		if j.Auto && j.Attempts == 0 && j.Thread == "" {
+			j.state("withdrawn", "selector no longer matches")
+		} else {
+			j.state("waiting_input", "issue no longer eligible")
+		}
 		q.save(j)
 		return nil
 	}
@@ -483,4 +486,21 @@ func (q queue) watch(ctx context.Context, c *codexClient, r route, j *factoryJob
 			}
 		}
 	}
+}
+
+func (r route) canDispatch(j factoryJob, t ticket) (bool, error) {
+	if t.State != "opened" {
+		return false, nil
+	}
+	if !j.Auto {
+		return true, nil
+	}
+	tr, e := r.selectIssue(t)
+	if e != nil {
+		return false, e
+	}
+	if tr.Workflow == j.Flow {
+		return true, nil
+	}
+	return r.staged() && j.checking() && j.CI.HandoffRetry && r.handedOff(t), nil
 }

@@ -149,7 +149,8 @@ func TestQueryRecheckAndConflicts(t *testing.T) {
 	if e = q.observe(r, map[string]string{}, "init"); e != nil {
 		t.Fatal(e)
 	}
-	x := ticket{Key: "EX-1", Assignee: "user"}
+	x := ticket{Key: "EX-1", Assignee: "user", State: "opened"}
+	r.Gates = nil
 	r.Triggers["other"] = rule
 	m := map[string]string{}
 	if r.collect(m, x) == nil || len(m) > 0 {
