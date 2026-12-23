@@ -109,3 +109,30 @@ func TestStartupOmitsSensitiveDescriptions(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenCodeUpgrade(t *testing.T) {
+	r := fixture(t)
+	t.Setenv("OPENCODE_CONFIG_DIR", filepath.Join(r, "client"))
+	path := filepath.Join(clientHome("opencode"), "plugins/workspace-harness.js")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Fatalf("unexpected adapter contents, read error: %v", err)
+		}
+	}
+	for _, conflict := range []string{legacyPlugin(exe) + "// user edit", legacyPlugin(exe + ".other")} {
+		write(t, path, conflict)
+		run(t, r, 5, "adapter", "install", "opencode", "--apply")
+		check(conflict)
+	}
+	write(t, path, legacyPlugin(exe))
+	run(t, r, 0, "adapter", "install", "opencode")
+	check(legacyPlugin(exe))
+	run(t, r, 0, "adapter", "install", "opencode", "--apply")
+	check(plugin(exe))
+}

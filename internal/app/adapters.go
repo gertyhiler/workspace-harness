@@ -117,6 +117,41 @@ const pluginHead = "// workspace-harness managed v1\n"
 func plugin(exe string) string {
 	quoted, _ := json.Marshal(exe)
 	return pluginHead + `import { execFileSync } from "node:child_process";
+function context(directory) {
+  if (!directory) return "";
+  try {
+    return execFileSync(` + string(quoted) + `, ["hook", "opencode"], {
+      input: JSON.stringify({cwd: directory}), timeout: 2500, encoding: "utf8",
+      stdio: ["pipe", "pipe", "ignore"]
+    });
+  } catch { return ""; }
+}
+export default {
+  id: "workspace-harness",
+  async server({directory}) {
+    return {
+      "experimental.chat.system.transform": async (_, {system}) => {
+        if (system.some(x => x.includes("[WH workspace]"))) return;
+        const text = context(directory);
+        if (text.trim()) system.push(text);
+      }
+    };
+  },
+  async setup(ctx) {
+    await ctx.session.hook("context", event => {
+      if (event.system.some(x => x.text?.includes("[WH workspace]"))) return;
+      const text = context(ctx.location.directory);
+      if (text.trim()) event.system.push({type:"text", text});
+    });
+  }
+};
+`
+}
+
+// Match the previous installation byte for byte, including the executable path.
+func legacyPlugin(exe string) string {
+	quoted, _ := json.Marshal(exe)
+	return pluginHead + `import { execFileSync } from "node:child_process";
 export default {
   id: "workspace-harness",
   async setup(ctx) {
@@ -237,7 +272,7 @@ func adapter(o Options) Result {
 			return fail(5, e)
 		}
 	} else {
-		if e == nil && string(b) != plugin(exe) {
+		if e == nil && string(b) != plugin(exe) && string(b) != legacyPlugin(exe) {
 			return fail(5, errors.New("plugin ownership conflict"))
 		}
 		if install {

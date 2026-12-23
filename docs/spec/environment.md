@@ -25,4 +25,4 @@ Prefer an external managed profile or supported projection so repositories remai
 
 Probe version and native support, inspect existing hooks and ownership, install one global integration, render scoped context, reconcile supported targets, diagnose and remove only owned entries. Preserve existing hooks and suppress duplicate injection on startup or resume. Outside a workspace return no content. No remote lookups during startup.
 
-Codex uses SessionStart. OpenCode uses an adapter plugin with a version-tested injection point. Where a running client cannot reload a projection, report restart required. Validate real visibility after restart. [Research](../research/README.md) separates working examples from portability assumptions.
+Codex uses SessionStart. One OpenCode plugin exposes both the 1.19.6 server system transform and the 2.5.1 setup context hook. Reinstall to upgrade an unchanged managed plugin at the same WH executable path, then restart the client. Where a running client cannot reload a projection, report restart required. Validate real visibility after restart. [Research](../research/README.md) separates working examples from portability assumptions.
