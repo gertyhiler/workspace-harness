@@ -363,3 +363,51 @@ func (q queue) importHandoff(ctx context.Context, r route, j factoryJob, raw str
 	}
 	return nil
 }
+
+var errWriterLease = errors.New("Codex thread still has a writer")
+
+func (j factoryJob) repairResume() bool {
+	return j.CI != nil && j.CI.Phase == "repair" && j.CI.PriorWriter == "" && j.MR > 0 && j.implementation() && j.Thread != "" && j.Thread == j.Implementer && j.Turn == "" && j.Path != "" && j.CI.Details != ""
+}
+
+// Older clients lost the RPC error subtype. Retry preparation once, never
+// replay a dispatched turn. Only the typed writer rejection permits fallback.
+func (j *factoryJob) recoverRejectedResume() bool {
+	if j.State != "waiting_input" || j.Action != "" || j.Reason != "Codex thread/resume rejected (-32600)" || !j.repairResume() || j.CI.ResumeRetried {
+		return false
+	}
+	j.CI.ResumeRetried = true
+	j.Due = 0
+	j.state("queued", "recheck rejected repair session")
+	return true
+}
+func (j factoryJob) finishedAuthor(t codexThread) bool {
+	if !j.repairResume() || t.ID != j.Thread || !same(t.Cwd, j.Path) || (t.Status.Type != "notLoaded" && t.Status.Type != "idle") || len(t.Turns) == 0 {
+		return false
+	}
+	last := t.Turns[len(t.Turns)-1]
+	return last.Status == "completed" && lastLine(report(last)) == fmt.Sprintf("WAIT_CI %d %s", j.MR, j.CI.Source)
+}
+func (c *codexClient) replaceFinishedAuthor(j *factoryJob, pol policy) error {
+	t, err := c.read(j.Thread, true)
+	if err != nil {
+		return err
+	}
+	status, err := gitResult(j.Path, "status", "--porcelain")
+	if !j.finishedAuthor(t) || err != nil || strings.TrimSpace(status) != "" || git(j.Path, "rev-parse", "HEAD") != j.CI.Source || git(j.Path, "branch", "--show-current") != j.Branch {
+		return errWriterLease
+	}
+	prior := j.Thread
+	j.Thread = ""
+	if err = c.prepare(j, pol); err != nil {
+		return err
+	}
+	if j.Thread == prior || j.Thread == j.ReviewThread || j.Thread == j.CI.Reviewer {
+		return errors.New("invalid replacement writer")
+	}
+	j.CI.PriorWriter = prior
+	j.Implementer = j.Thread
+	j.Tokens = 0
+	j.CI.AuthorTokens = 0
+	return nil
+}

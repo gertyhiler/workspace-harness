@@ -210,3 +210,31 @@ func TestLoopPrePushRetry(t *testing.T) {
 		t.Fatal("repeat loop")
 	}
 }
+
+func TestRepairRejectedResume(t *testing.T) {
+	r, j, s := loopFixture(t)
+	j.Thread = "author"
+	j.CI.Phase = "repair"
+	j.CI.Details = "findings"
+	j.state("waiting_input", "Codex thread/resume rejected (-32600)")
+	if !j.recoverRejectedResume() || j.State != "queued" {
+		t.Fatal(j)
+	}
+	j.state("waiting_input", "Codex thread/resume rejected (-32600)")
+	if j.recoverRejectedResume() {
+		t.Fatal("repeat recovery")
+	}
+	th := codexThread{ID: j.Thread, Cwd: r.Repo, Status: runtimeStatus{Type: "notLoaded"}, Turns: []codexTurn{{Status: "completed", Items: []turnItem{{Type: "agentMessage", Text: "WAIT_CI 7 " + s.Source}}}}}
+	if !j.finishedAuthor(th) {
+		t.Fatal("expected exact earlier handoff")
+	}
+	th.Status.Type = "active"
+	if j.finishedAuthor(th) {
+		t.Fatal("active author")
+	}
+	th.Status.Type = "idle"
+	th.Turns[0].Items[0].Text = "WAIT_CI 8 " + s.Source
+	if j.finishedAuthor(th) {
+		t.Fatal("unrelated handoff")
+	}
+}

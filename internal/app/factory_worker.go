@@ -306,7 +306,10 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	j.Path = path
 	j.state("running", "preparing thread")
 	q.save(j)
-	if e = c.prepare(&j, pol); e != nil {
+	if e = c.prepare(&j, pol); e == errWriterLease && r.staged() && j.repairResume() {
+		e = c.replaceFinishedAuthor(&j, pol)
+	}
+	if e != nil {
 		return e
 	}
 	if j.CI != nil {

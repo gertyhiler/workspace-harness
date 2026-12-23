@@ -27,6 +27,8 @@ func (r route) checkFlow() string {
 func (j factoryJob) approval() string { return fmt.Sprintf("%d %s %s", j.MR, j.CI.Source, j.CI.Target) }
 
 type ciRun struct {
+	PriorWriter                                      string
+	ResumeRetried                                    bool
 	HandoffRetry                                     bool
 	Manual                                           bool
 	ReviewNote, Restarts                             int

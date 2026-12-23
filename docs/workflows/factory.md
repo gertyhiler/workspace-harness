@@ -334,3 +334,8 @@ To import a finished legacy handoff, inspect the published GO yourself and use
 `wh factory reconcile TASK GO_NOTE_ID` before adding `--apply`. This reads
 the existing note and validates owner, exact refs, integration tree, CI,
 issue labels, Draft removal and reviewer. It never performs handoff actions.
+
+A rejected repair resume may recover in a fresh implementer thread only
+after an explicit writer conflict, a completed last turn handing off the
+exact MR and SHA, and a clean matching checkout. Active or uncertain work
+is never replayed. The previous writer ID remains in the job history.
