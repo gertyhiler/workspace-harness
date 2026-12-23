@@ -240,14 +240,15 @@ print(json.dumps(n))';;
 	j.Evidence = "Evidence\nWH_RESULT " + `{"result":"NO-GO","fixable":true}`
 	j.State = "running"
 	q.save(j)
+	j.Run.Pending = stepResult{Result: "NO-GO", Fixable: true}
 	if _, err := q.publish(ctx, r, &j, "NO-GO"); err != nil {
 		t.Fatal(err)
 	}
 	j = q.list()[0]
-	if !j.Run.Publishing || j.Turn != "a-turn" {
+	if !j.Run.Publishing || j.Turn != "" || j.Run.Intent != "a-turn" || j.State != "waiting_external" {
 		t.Fatal("missing intent")
 	}
-	q.finish(ctx, r, &j, codexTurn{ID: j.Turn, Status: "completed", Items: []turnItem{{Type: "agentMessage", Text: j.Evidence}}})
+	q.verify(ctx, r, &j)
 	if exists(filepath.Join(d, "2")) {
 		t.Fatal("duplicate publication")
 	}
@@ -270,6 +271,15 @@ print(json.dumps(n))';;
 		t.Fatal(e)
 	}
 	finish("scrutinize", "b", `{"result":"GO"}`)
+	manual := j
+	manual.Key = "standalone"
+	manual.Flow = "permit"
+	manual.newRun()
+	manual.Run.Candidate = j.Run.Candidate
+	q.importProofs(ctx, r, &manual)
+	if len(manual.Run.Proofs) != 1 {
+		t.Fatal("manual admission lost valid review")
+	}
 	if !strings.Contains(assignment(j, r), "scrutinize") {
 		t.Fatal("missing prior evidence")
 	}
@@ -356,5 +366,51 @@ func TestProcessStopAndFailure(t *testing.T) {
 	j.Run.Returning = false
 	if ok, _ := gitlab.canDispatch(j, ticket{State: "opened", Labels: []string{"ready-for-human"}}); ok {
 		t.Fatal("untrusted return")
+	}
+}
+
+func TestProcessActivationKeys(t *testing.T) {
+	r := labRoute(t)
+	q, e := openQueue()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	request := func() string {
+		key, e := q.enqueueWith(r, "EX-2", "permit", false, selection{CandidateMR: 9, CandidateSHA: strings.Repeat("a", 40)})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return key
+	}
+	key := request()
+	if request() != key {
+		t.Fatal("duplicate active check")
+	}
+	j := q.list()[0]
+	j.State = "waiting_input"
+	q.save(j)
+	if request() == key {
+		t.Fatal("explicit new assessment suppressed")
+	}
+	base, e := q.enqueue(r, "EX-2", "construct", true)
+	if e != nil {
+		t.Fatal(e)
+	}
+	old := q.list()[2]
+	old.State = "completed"
+	q.save(old)
+	returned := old
+	returned.Key = "return"
+	returned.State = "queued"
+	returned.newRun()
+	returned.Run.Returning = true
+	q.save(returned)
+	q.set("seen:"+r.key(), "{}")
+	if e = q.observe(r, map[string]string{"EX-2": "construct"}, "poll"); e != nil {
+		t.Fatal(e)
+	}
+	if q.list()[2].Key != base || q.list()[2].Action != "" || !strings.Contains(q.get("seen:"+r.key()), "EX-2") {
+		t.Fatal("second writer activation")
 	}
 }

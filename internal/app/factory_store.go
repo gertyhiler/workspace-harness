@@ -148,6 +148,32 @@ func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection
 	if choice.CandidateMR > 0 {
 		key += fmt.Sprintf("/mr-%d/%s", choice.CandidateMR, choice.CandidateSHA)
 	}
+	if !auto && r.Steps[flow].Kind == "verdict" {
+		base := key
+		count := 0
+		for _, old := range q.list() {
+			if old.Key != base && !strings.HasPrefix(old.Key, base+"/attempt-") {
+				continue
+			}
+			if old.Route != r.key() || old.Policy != r.digest() {
+				return "", errors.New("prior assessment policy changed")
+			}
+			if old.Action != "" || old.Turn != "" || old.Run != nil && old.Run.Publishing || old.State != "completed" && old.State != "failed" && old.State != "waiting_input" && old.State != "cancelled" {
+				return old.Key, nil
+			}
+			count++
+		}
+		if count > 0 {
+			key = fmt.Sprintf("%s/attempt-%d", base, count+1)
+		}
+	}
+	if auto && r.author(flow) {
+		for _, other := range q.list() {
+			if other.Key != key && other.Route == r.key() && other.Issue == id && other.Run != nil && other.Run.Returning && other.State != "completed" && other.State != "cancelled" && other.State != "withdrawn" {
+				return other.Key, nil
+			}
+		}
+	}
 	now := time.Now().Unix()
 	j := factoryJob{selection: choice, Key: key, Issue: id, Flow: flow, Auto: auto, Route: r.key(), Created: now, Policy: r.digest()}
 	if r.Text[flow] == "" {

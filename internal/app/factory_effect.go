@@ -124,6 +124,10 @@ func (r route) effect(ctx context.Context, j *factoryJob, step processStep, out 
 func (q queue) verify(ctx context.Context, r route, j *factoryJob) {
 	defer func() { q.save(*j) }()
 	p := j.Run
+	if p != nil && p.Publishing {
+		q.recoverReceipt(ctx, r, j)
+		return
+	}
 	if p == nil || p.Wait == nil {
 		j.block("unbound wait")
 		return

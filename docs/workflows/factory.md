@@ -158,7 +158,7 @@ A project can instruct its implementation agent to enqueue the next workflow whe
 wh factory enqueue DEMO-7 --project web --workflow deliver-to --mr 42 --sha "$reviewed_sha"
 ```
 
-The pair is required for these templates. The key includes the MR and full 40-character commit ID. Repeating the same request reuses its job. Before dispatch Factory checks the open MR, project, target, issue or parent and head SHA. Recheck the head before any external action. A different revision requires new evidence and a new enqueue. Project instructions define the permitted actions and stopping point. Enqueue alone proves neither delivery nor acceptance.
+The pair is required for these templates. The key includes the MR and full 40-character commit ID. Repeating an active request reuses its job. An explicit verdict request after a terminal result starts a separate assessment. Factory imports matching verified prerequisite receipts and rechecks them against the provider. Before dispatch Factory checks the open MR, project, target, issue or parent and head SHA. Recheck the head before any external action. A different revision requires new evidence and a new enqueue. Project instructions define the permitted actions and stopping point. Enqueue alone proves neither delivery nor acceptance.
 
 ## Add a manual workflow
 

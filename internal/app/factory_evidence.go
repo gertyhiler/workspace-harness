@@ -73,12 +73,46 @@ func (q queue) startBound(ctx context.Context, r route, j *factoryJob) error {
 			return reject("invalid candidate")
 		}
 		p.Candidate = s
+		q.importProofs(ctx, r, j)
 	}
 	j.Request = j.Event
 	j.Event = nil
 	j.state("queued", "bound candidate")
 	q.save(*j)
 	return nil
+}
+
+// Only receipts from this queue can be imported. A newer rejection or
+// missing note invalidates an older GO even when the commit did not change.
+func (q queue) importProofs(ctx context.Context, r route, j *factoryJob) {
+	p := j.Run
+	c := p.Candidate
+	for _, name := range r.Steps[p.Step].Requires {
+		var selected stepProof
+		latest := 0
+		for _, old := range q.list() {
+			if old.Key == j.Key || old.Route != j.Route || old.Issue != j.Issue || old.Policy != j.Policy || old.MR != j.MR || old.Run == nil {
+				continue
+			}
+			for _, x := range old.Run.History {
+				if x.Step != name || x.Note <= latest || x.Source != c.Source || x.Target != c.Target || x.Pipeline != c.Pipeline {
+					continue
+				}
+				latest = x.Note
+				selected = stepProof{}
+				if x.Result == "GO" && x.Thread != "" && x.Turn != "" && x.Thread != old.Run.Writer {
+					for _, proof := range old.Run.Proofs {
+						if proof.Name == name && proof.Note == x.Note && proof.Thread == x.Thread && proof.Turn == x.Turn {
+							selected = proof
+						}
+					}
+				}
+			}
+		}
+		if selected.Note > 0 && r.readProof(ctx, j.MR, selected) == nil {
+			p.Proofs = append(p.Proofs, selected)
+		}
+	}
 }
 func validPair(s ciSnapshot, sha string) bool {
 	return fullCommit.MatchString(sha) && s.Source == sha && fullCommit.MatchString(s.Target)
@@ -252,9 +286,11 @@ func (q queue) publish(ctx context.Context, r route, j *factoryJob, result strin
 			return x, errors.New("publication cancelled")
 		}
 		p.Publishing = true
-		saved := *j
-		saved.Turn = p.Intent
-		q.save(saved)
+		p.Pending.Result = result
+		j.Turn = ""
+		j.Due = time.Now().Unix() + 10
+		j.state("waiting_external", "verify publication")
+		q.save(*j)
 		cmd := exec.CommandContext(ctx, "glab", "api", "--hostname", r.Host, "projects/"+url.PathEscape(r.Repository)+path, "--method", "POST", "--input", "-")
 		cmd.Dir = r.Repo
 		cmd.Stdin = strings.NewReader(ticketData(obj{"body": x.Body}))
@@ -272,6 +308,7 @@ func (q queue) publish(ctx context.Context, r route, j *factoryJob, result strin
 		return x, e
 	}
 	p.Publishing = false
+	p.Pending = stepResult{}
 	p.LastNote = x.Note
 	return x, nil
 }
@@ -284,6 +321,9 @@ func (q queue) denied(ctx context.Context, r route, j *factoryJob, err error) {
 	if r.Steps[j.step()].Publish {
 		j.Evidence = "BLOCKED — " + err.Error()
 		if _, e := q.publish(ctx, r, j, "BLOCKED"); e != nil {
+			if j.Run.Publishing {
+				return
+			}
 			err = errors.Join(err, e)
 		}
 	}
@@ -317,14 +357,15 @@ func (q queue) accept(ctx context.Context, r route, j *factoryJob) error {
 				j.Evidence = "Merge check unavailable or conflicting.\n" + j.Evidence
 			}
 		}
+		p.Pending = out
 		x, err := q.publish(ctx, r, j, out.Result)
 		if err != nil {
+			if p.Publishing {
+				return nil
+			}
 			return err
 		}
-		p.Proofs = slices.DeleteFunc(p.Proofs, func(old stepProof) bool { return old.Name == p.Step })
-		if out.Result == "GO" {
-			p.Proofs = append(p.Proofs, x)
-		}
+		p.recordProof(x, out)
 	} else if out.Result != "BLOCKED" {
 		if err := r.effect(ctx, j, step, out); err != nil {
 			return err
@@ -332,4 +373,41 @@ func (q queue) accept(ctx context.Context, r route, j *factoryJob) error {
 	}
 	j.advance(r, processEvent{Kind: "workflow.completed", Workflow: p.Step, Result: out.Result, Output: out, Details: j.Evidence}, time.Now().Unix())
 	return nil
+}
+
+func (p *processRun) recordProof(x stepProof, out stepResult) {
+	p.Pending = stepResult{}
+	p.Proofs = slices.DeleteFunc(p.Proofs, func(old stepProof) bool { return old.Name == p.Step })
+	if out.Result == "GO" {
+		p.Proofs = append(p.Proofs, x)
+	}
+}
+
+// The persisted publication intent makes publish read-only on replay.
+func (q queue) recoverReceipt(ctx context.Context, r route, j *factoryJob) {
+	p := j.Run
+	out := p.Pending
+	if !p.Publishing || out.Result == "" || q.stopped(j.Key) {
+		j.block("publication held")
+		return
+	}
+	x, err := q.publish(ctx, r, j, out.Result)
+	if err != nil {
+		j.Failures++
+		j.Due = time.Now().Unix() + 30
+		if j.Failures >= 4 {
+			j.block("publication remains uncertain, inspect and resume readback")
+		}
+		return
+	}
+	if out.Result != "BLOCKED" {
+		t, e := r.ticket(ctx, j.Issue)
+		ok, err := r.canDispatch(*j, t)
+		if e != nil || err != nil || !ok || r.ready(ctx, j, t) != nil {
+			j.block("candidate or admission changed during recovery")
+			return
+		}
+	}
+	p.recordProof(x, out)
+	j.advance(r, processEvent{Kind: "workflow.completed", Workflow: p.Step, Result: out.Result, Output: out, Details: j.Evidence}, time.Now().Unix())
 }

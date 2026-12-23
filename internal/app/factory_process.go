@@ -62,6 +62,7 @@ type processRun struct {
 	Wait                                       *waitRecord
 	Proofs                                     []stepProof
 	History                                    []transitionRecord
+	Pending                                    stepResult
 	Notified                                   bool
 	LastNote                                   int
 	Manual, Publishing, Returning              bool

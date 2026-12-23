@@ -101,6 +101,12 @@ func (q queue) handle(j *factoryJob, r route) {
 		if j.Turn != "" {
 			return
 		}
+		if j.Run != nil && j.Run.Publishing && a == "resume" {
+			j.Failures = 0
+			j.Due = 0
+			j.state("waiting_external", "resume publication readback")
+			break
+		}
 		if j.Run != nil && a != "reopen" && j.State == "completed" {
 			break
 		}
