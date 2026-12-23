@@ -156,6 +156,7 @@ func TestFactoryCandidateHandoff(t *testing.T) {
 
 func TestFactoryImplementationCheckout(t *testing.T) {
 	r := testRoute(t)
+	r.Steps["implement"] = processStep{Kind: "author"}
 	r.Tracker = "fixture"
 	r.Base = "main"
 	repo(t, r.Repo)

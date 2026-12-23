@@ -227,7 +227,7 @@ func gitlabSync(ctx context.Context, q queue, r route, s source, mode string) er
 			q.set("last-events:"+r.key(), time.Now().UTC().Format(time.RFC3339))
 		}
 	}
-	return errors.Join(err, q.candidates(ctx, r, s, mode))
+	return err
 }
 func jiraSync(ctx context.Context, q queue, r route, s source, mode string) error {
 	return syncSelectors(ctx, q, r, mode)

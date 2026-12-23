@@ -77,8 +77,6 @@ func (j factoryJob) settings() string {
 	return fmt.Sprintf("model=%s effort=%s", model, effort)
 }
 
-func (j factoryJob) implementation() bool { return j.Flow == "delivery" || j.Flow == "implement" }
-
 func (j factoryJob) checkCandidate(r route, t ticket, m mergeRequest) error {
 	if m.IID != j.CandidateMR || m.SHA != j.CandidateSHA || m.State != "opened" || m.Target != r.Target || m.Project == 0 || m.Project != m.Destination || m.Source == "" || m.Source == m.Target {
 		return errors.New("candidate MR identity, target, state or SHA changed")

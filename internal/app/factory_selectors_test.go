@@ -43,6 +43,8 @@ func TestPortableLifecycle(t *testing.T) {
 				suffix = ` == "true"`
 			}
 			cfg := fmt.Sprintf(`
+owner: {id: 7, username: owner}
+steps: {implement: {kind: author}, review: {kind: verdict, publish: %t}}
 fields:
 %s
 branch: {template: '%s{key}', pattern: '^%s([A-Za-z0-9_-]+)$', sources: [branch]}
@@ -55,7 +57,7 @@ gates:
   triage: 'issue.fields.intake%s'
   delivery: 'issue.fields.build%s'
   handoff: 'issue.fields.inspect%s'
-`, fields.String(), tc.branch, tc.branch, tc.feedback, suffix, suffix, suffix, suffix, suffix)
+`, tc.provider != "github", fields.String(), tc.branch, tc.branch, tc.feedback, suffix, suffix, suffix, suffix, suffix)
 			cfg += "\nworkflows:\n  triage: {sandbox: read-only}\n  review: {sandbox: read-only}\n  implement: {}\nprojects:\n  billing:\n    " + strings.ReplaceAll(source, "\n", "\n    ") + "\n"
 			rr, e := parseFactoryRoutes(r.Root, []byte(cfg))
 			if e != nil {
@@ -157,6 +159,7 @@ func TestOfflineMigration(t *testing.T) {
 	}
 	q.set("trust:"+k, proof)
 	q.set("events:"+k, "57")
+	q.set("seen:"+k, `{"22":"alpha"}`)
 	q.save(factoryJob{Route: k, Key: "preserve", State: "paused", Policy: proof, Thread: "original"})
 	q.save(factoryJob{Route: k, Key: "held", State: "waiting_input", Policy: "other"})
 	ctx := context.Background()
@@ -166,6 +169,13 @@ func TestOfflineMigration(t *testing.T) {
 		t.Fatal("authority changed")
 	}
 	write(t, nextPath, string(next))
+	q.save(factoryJob{Key: "pending", Route: k, Policy: proof, State: "waiting_external"})
+	if q.migrateSelectors(ctx, r.Root, true) == nil {
+		t.Fatal("live wait migrated")
+	}
+	if _, e = q.Exec("DELETE FROM jobs WHERE id='pending'"); e != nil {
+		t.Fatal(e)
+	}
 	if e = q.migrateSelectors(ctx, r.Root, false); e != nil {
 		t.Fatal(e)
 	}
@@ -189,7 +199,7 @@ func TestOfflineMigration(t *testing.T) {
 		t.Fatal(files)
 	}
 	var m map[string]string
-	if json.Unmarshal([]byte(q.get("seen:"+k)), &m) != nil || len(m) != 0 {
+	if json.Unmarshal([]byte(q.get("seen:"+k)), &m) != nil || m["22"] != "alpha" {
 		t.Fatal(m)
 	}
 }

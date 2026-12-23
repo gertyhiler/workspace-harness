@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os/exec"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -245,36 +244,7 @@ func (q queue) githubActivity(ctx context.Context, r route, s source, mode strin
 	if mode != "preview" {
 		q.set(key, high)
 	}
-	return q.candidates(ctx, r, s, mode)
+	return nil
 }
 
 // Include check identities so a re-run at the same revision can complete again.
-func (r route) ghChecks(ctx context.Context, m mergeRequest) (*factoryPipeline, error) {
-	var p struct {
-		HeadRefOid        string
-		StatusCheckRollup []struct{ Status, Conclusion, State, DetailsURL, TargetURL, CompletedAt, Name, Context string }
-	}
-	if e := provider(ctx, r.Repo, &p, "gh", "pr", "view", strconv.Itoa(m.IID), "--repo", r.Host+"/"+r.Repository, "--json", "headRefOid,statusCheckRollup"); e != nil {
-		return nil, e
-	}
-	if p.HeadRefOid != m.SHA || len(p.StatusCheckRollup) == 0 {
-		return nil, nil
-	}
-	var ids []string
-	status := "success"
-	for _, c := range p.StatusCheckRollup {
-		if c.Status != "COMPLETED" && !slices.Contains([]string{"SUCCESS", "FAILURE", "ERROR"}, c.State) {
-			return nil, nil
-		}
-		if c.Conclusion != "SUCCESS" && c.State != "SUCCESS" {
-			status = "failed"
-		}
-		ids = append(ids, ticketData(c))
-	}
-	sort.Strings(ids)
-	id, e := strconv.ParseInt(key(ticketData(ids) + m.SHA + strconv.Itoa(m.IID))[:15], 16, 64)
-	if e != nil {
-		return nil, e
-	}
-	return &factoryPipeline{ID: int(id), SHA: m.SHA, Status: status}, nil
-}

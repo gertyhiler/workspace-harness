@@ -5,21 +5,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"go.yaml.in/yaml/v3"
+	"maps"
 )
 
 // The previous JSON field order is part of the locally trusted fingerprint.
 // These types are used only for hashing. No legacy predicate is executed.
 type legacyScope struct {
+	issuePolicy  `yaml:",inline"`
 	CI           string   `yaml:"ci_handoff" json:",omitempty"`
 	Provider     string   `json:",omitempty"`
 	Sources      []source `json:",omitempty"`
 	Poll         string   `json:",omitempty"`
 	RepositoryID int      `yaml:"repository_id" json:",omitempty"`
 
-	Board      *legacyBoard `json:",omitempty"`
+	Board      *githubBoard `json:",omitempty"`
 	Owner      actor
 	Trusted    []int `yaml:"trusted_reviewers"`
-	Rules      map[string]legacyRule
+	Rules      map[string]eventRule
 	policy     `yaml:",inline"`
 	Base       string `yaml:"worktree_base"`
 	Max        int    `yaml:"max_agents"`
@@ -29,7 +31,7 @@ type legacyScope struct {
 	Prefix     string
 	Reviewer   string
 	Target     string
-	Triggers   map[string]trigger
+	Triggers   map[string]trigger `yaml:"selectors"`
 }
 type legacyRoute struct {
 	legacyScope
@@ -40,88 +42,57 @@ type legacyRoute struct {
 	RetainHours               int
 }
 
-type legacyBoard struct {
-	ID, Result, Status, Active string
-	Areas                      []string
-}
-type legacyRule struct {
-	Event, When, JQL string
-	Subject          string `json:",omitempty"`
-	Enabled          *bool
-	Action           ruleAction
-}
-
-type legacyInputs struct {
-	Triggers map[string]struct {
-		Label, When, Workflow string
-		Enabled               *bool
-	}
-	Rules map[string]legacyRule
-}
-
 func (r route) priorDigest(raw []byte) (string, error) {
-	var cfg struct {
-		legacyInputs     `yaml:",inline"`
-		Projects, Groups map[string]legacyInputs
+	type old struct {
+		CI    string `yaml:"ci_handoff"`
+		Rules map[string]eventRule
 	}
-	if e := yaml.Unmarshal(raw, &cfg); e != nil {
-		return "", e
+	var config struct {
+		CI               string `yaml:"ci_handoff"`
+		Groups, Projects map[string]old
+		Rules            map[string]eventRule
+		Workflows        map[string]policy
 	}
-	// Take every capability, workflow byte and identity from the candidate.
-	// Restore only the old selector syntax to prove all other fields unchanged.
-	v := legacyRoute{Root: r.Root, ID: r.ID, Workspace: r.Workspace, Repo: r.Repo, Limits: r.Limits, Flows: r.Flows, Text: r.Text, RetainHours: r.RetainHours}
-	v.legacyScope = legacyScope{CI: r.CI, Provider: r.Provider, Sources: r.Sources, Poll: r.Poll, RepositoryID: r.RepositoryID, Owner: r.Owner, Trusted: r.Trusted, policy: r.policy, Base: r.Base, Max: r.Max, Tracker: r.Tracker, Host: r.Host, Repository: r.Repository, Prefix: r.Prefix, Reviewer: r.Reviewer, Target: r.Target, Triggers: map[string]trigger{}}
-	if b := r.Board; b != nil {
-		v.Board = &legacyBoard{b.ID, b.Result, b.Status, b.Active, b.Areas}
+	if err := yaml.Unmarshal(raw, &config); err != nil {
+		return "", err
 	}
-	if r.Rules != nil {
-		v.Rules = map[string]legacyRule{}
-	}
-	for k, a := range r.Rules {
-		v.Rules[k] = legacyRule{Event: a.Event, When: a.When, Subject: a.Subject, Enabled: a.Enabled, Action: a.Action}
-	}
-	layers := []legacyInputs{cfg.legacyInputs}
+	ci := config.CI
+	priorRules := map[string]eventRule{}
+	maps.Copy(priorRules, config.Rules)
 	for _, g := range r.groupPath {
-		layers = append(layers, cfg.Groups[g])
-	}
-	layers = append(layers, cfg.Projects[r.ID])
-	oldRules := map[string]legacyRule{}
-	for _, layer := range layers {
-		for name, x := range layer.Triggers {
-			t := v.Triggers[name]
-			if x.When != "" {
-				t.When = x.When
-			}
-			if x.Label != "" {
-				t.Label = x.Label
-			}
-			if x.Workflow != "" {
-				t.Workflow = x.Workflow
-			}
-			if x.Enabled != nil {
-				t.Enabled = x.Enabled
-			}
-			v.Triggers[name] = t
-		}
-		for k, rule := range layer.Rules {
-			oldRules[k] = rule
+		maps.Copy(priorRules, config.Groups[g].Rules)
+		if x := config.Groups[g].CI; x != "" {
+			ci = x
 		}
 	}
-	for name, t := range v.Triggers {
-		if t.Enabled != nil && !*t.Enabled {
-			delete(v.Triggers, name)
-		}
+	maps.Copy(priorRules, config.Projects[r.ID].Rules)
+	if x := config.Projects[r.ID].CI; x != "" {
+		ci = x
 	}
-	for k, rule := range oldRules {
-		if rule.JQL != "" && (rule.Enabled == nil || *rule.Enabled) {
-			if _, ok := r.Rules[k]; ok {
-				return "", fmt.Errorf("cannot replace prior selector with an event rule")
-			}
-			if v.Rules == nil {
-				v.Rules = map[string]legacyRule{}
-			}
-			v.Rules[k] = rule
+	v := legacyRoute{Root: r.Root, ID: r.ID, Workspace: r.Workspace, Repo: r.Repo, Limits: r.Limits, RetainHours: r.RetainHours, Flows: map[string]policy{}, Text: map[string]string{}}
+	v.legacyScope = legacyScope{CI: ci, issuePolicy: r.issuePolicy, Provider: r.Provider, Sources: r.Sources, Poll: r.Poll, RepositoryID: r.RepositoryID, Board: r.Board, Owner: r.Owner, Trusted: r.Trusted, Rules: r.Rules, policy: r.policy, Base: r.Base, Max: r.Max, Tracker: r.Tracker, Host: r.Host, Repository: r.Repository, Prefix: r.Prefix, Reviewer: r.Reviewer, Target: r.Target, Triggers: r.Triggers}
+	// A reviewed return flag changes routing. All other event permissions must match.
+	v.Rules = maps.Clone(r.Rules)
+	for k, rule := range v.Rules {
+		rule.Action.ReturnToDelivery = priorRules[k].Action.ReturnToDelivery
+		v.Rules[k] = rule
+	}
+	if len(v.Rules) == 0 {
+		v.Rules = nil
+	}
+	if config.Workflows == nil {
+		config.Workflows = map[string]policy{}
+	}
+	for _, tr := range r.Triggers {
+		config.Workflows[tr.Workflow] = config.Workflows[tr.Workflow]
+	}
+	for name, over := range config.Workflows {
+		pol, text, e := r.loadWorkflow(name, over, false)
+		if e != nil {
+			return "", e
 		}
+		v.Flows[name] = pol
+		v.Text[name] = text
 	}
 	b, e := json.Marshal(v)
 	return fmt.Sprintf("%x", sha256.Sum256(b)), e

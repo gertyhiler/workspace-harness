@@ -13,9 +13,10 @@ import (
 )
 
 type factoryJob struct {
-	CI        *ciRun `json:",omitempty"`
-	CardHead  string `json:",omitempty"`
-	QueryRule string `json:",omitempty"`
+	Previous  json.RawMessage `json:"CI,omitempty"`
+	Run       *processRun     `json:",omitempty"`
+	CardHead  string          `json:",omitempty"`
+	QueryRule string          `json:",omitempty"`
 	selection
 	ReviewRounds                                                                     int
 	AwaitPR                                                                          bool
@@ -137,7 +138,7 @@ func (q queue) enqueue(r route, id, flow string, auto bool) (string, error) {
 }
 
 func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection) (string, error) {
-	if (factoryJob{Flow: flow}).implementation() && !r.supportsImplementation() {
+	if r.author(flow) && !r.supportsImplementation() {
 		return "", errors.New("unsupported implementation handoff")
 	}
 	if auto && r.Text[flow] == "" {
@@ -160,7 +161,9 @@ func (q queue) enqueueWith(r route, id, flow string, auto bool, choice selection
 	}
 	wantsMR := strings.Contains(r.Text[flow], "{mr.iid}")
 	wantsSHA := strings.Contains(r.Text[flow], "{mr.sha}")
-	if r.staged() && flow == "check-release" {
+	if k := r.Steps[flow].Kind; k == "deploy" || k == "notify" || k == "handoff" {
+		return "", errors.New("protected transition")
+	} else if k == "verdict" {
 		wantsMR, wantsSHA = true, true
 	}
 	if wantsMR != wantsSHA || wantsMR != (choice.CandidateMR > 0) {

@@ -1,11 +1,6 @@
 package app
 
 import (
-	"context"
-	"os"
-	"path/filepath"
-	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -42,61 +37,6 @@ func TestBoardRoute(t *testing.T) {
 		t.Fatal("archived item")
 	}
 }
-func TestBoardReview(t *testing.T) {
-	j := factoryJob{Implementer: "a", ReviewThread: "b", ReviewSHA: "abc"}
-	for _, s := range []string{"NOT PASS abc", "PASS def", "PASS abc\\nno", "BYPASS abc"} {
-		j.Evidence = s
-		if reviewPass(j) {
-			t.Fatal(s)
-		}
-	}
-	j.Evidence = "tests passed\nPASS abc"
-	if !reviewPass(j) {
-		t.Fatal("missing verdict")
-	}
-	j.ReviewThread = "a"
-	if reviewPass(j) {
-		t.Fatal("self review")
-	}
-}
-func TestBoardHandoff(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Unix fixture")
-	}
-	r := testRoute(t)
-	repo(t, r.Repo)
-	dir := t.TempDir()
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	sha := git(r.Repo, "rev-parse", "HEAD")
-	if sha == "" {
-		t.Fatal("missing HEAD")
-	}
-	r.Tracker = "github"
-	r.Target = "main"
-	r.Repository = "example/tools"
-	j := factoryJob{Path: r.Repo, Branch: "feature", Flow: "implement", Thread: "author"}
-	q := queue{}
-	for _, state := range []string{"PENDING", "SUCCESS", "SUCCESS"} {
-		data := `{"number":4,"state":"OPEN","headRefName":"feature","baseRefName":"main","headRefOid":"` + sha + `","mergeable":"MERGEABLE","statusCheckRollup":[{"state":"` + state + `"}]}`
-		if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho '"+data+"'\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if j.ReviewSHA != "" {
-			j.Thread = "reviewer"
-			j.Evidence = "PASS " + sha
-			q.finishBoard(context.Background(), r, &j)
-			break
-		}
-		q.checkBoardPR(context.Background(), r, &j)
-		if state == "PENDING" && j.State != "waiting_external" || state == "SUCCESS" && (j.State != "queued" || j.Thread != "" || j.ReviewSHA != sha) {
-			t.Fatal(j)
-		}
-	}
-	if j.State != "completed" || !strings.Contains(j.Reason, sha) {
-		t.Fatal(j)
-	}
-}
-
 func TestBoardWaitResume(t *testing.T) {
 	r := testRoute(t)
 	r.Tracker = "github"
@@ -106,7 +46,7 @@ func TestBoardWaitResume(t *testing.T) {
 	}
 	defer q.Close()
 	for _, sha := range []string{"", "reviewed"} {
-		j := factoryJob{Key: "card", State: "waiting_external", AwaitPR: true, Thread: "author", ReviewSHA: sha, Attempts: 2}
+		j := factoryJob{Key: "card", State: "waiting_external", Run: &processRun{Wait: &waitRecord{Name: "checks"}}, Thread: "author", ReviewSHA: sha, Attempts: 2}
 		for _, action := range []string{"pause", "resume"} {
 			j.Action = action
 			q.handle(&j, r)

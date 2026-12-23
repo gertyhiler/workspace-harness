@@ -260,7 +260,7 @@ func (r route) react(ctx context.Context, a activity, emoji string) error {
 func (q queue) consume(ctx context.Context, r route, a activity, preview bool) error {
 	// Release notes are verified by the persisted proof phase. Never also
 	// enqueue them from the activity feed, including after a restart.
-	if r.releaseCI() && a.MR > 0 && strings.HasPrefix(a.Body, receiptPrefix) {
+	if a.MR > 0 && strings.HasPrefix(a.Body, receiptPrefix) {
 		return nil
 	}
 	run, flow, e := r.selectAction(a)
@@ -311,7 +311,7 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 	var replace string
 	// Issue workflow commands must take the same path as label intake.
 	// A plain event turn has neither checkout provisioning nor a handoff check.
-	if a.MR == 0 && normalized(a.Kind) == "comment.created" && (j.implementation() || flow == "triage") {
+	if a.MR == 0 && normalized(a.Kind) == "comment.created" && (r.author(j.Flow) || r.intake(flow)) {
 		if run.RequireApproval || r.Rules[run.Rule].Action.RequireOwnerMR {
 			return reject("workflow command requires an MR")
 		}
@@ -319,7 +319,7 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 		if err != nil {
 			return err
 		}
-		if t.State != "opened" || flow == "triage" && !r.gate(t, "triage") {
+		if t.State != "opened" || r.intake(flow) && !r.gate(t, "triage") {
 			return reject("issue unavailable for workflow")
 		}
 		j.Key = r.Workspace + "/" + r.ID + "/" + a.Issue + "/" + flow
@@ -328,7 +328,7 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 				if old.Request != nil && old.Request.Source.ID == a.ID {
 					return nil
 				}
-				if flow == "triage" && old.Route == j.Route && old.State == "completed" && old.Action == "" && old.Turn == "" {
+				if r.intake(flow) && old.Route == j.Route && old.State == "completed" && old.Action == "" && old.Turn == "" {
 					replace = ticketData(old)
 					break
 				}

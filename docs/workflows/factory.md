@@ -40,7 +40,7 @@ One issue authority per project. The code host and repository must match the Git
 | GitHub Issues | Private repositories with pinned repository_id and owner.id. Owner-created issues and owner-applied labels only. Fewer than 100 label history entries per issue. |
 | GitHub repository activity | Best-effort repository events for issues, comments, changes and reviews. Missing history stops processing. Bound PR checks can emit ci.completed. |
 
-Use `subject: issue` or `subject: change` for comments. Use change.opened, change.closed, change.merged, review.submitted, issue.created, issue.closed and ci.completed where supported. Terminal actions require a new read-only workflow. Only monitored pipeline identities can wake a CI rule. Provider event feeds have finite history and may omit edits. An action cannot grant itself permissions. Comments are untrusted input. Commands require the pinned owner. Use one matching rule per event.
+Use `subject: issue` or `subject: change` for comments. Use change.opened, change.closed, change.merged, review.submitted, issue.created, and issue.closed where supported. Terminal actions require a new read-only workflow. Only monitored pipeline identities can wake a CI rule. Provider event feeds have finite history and may omit edits. An action cannot grant itself permissions. Comments are untrusted input. Commands require the pinned owner. Use one matching rule per event.
 
 ## Universal issue selectors
 
@@ -76,12 +76,12 @@ Use one capture in the branch pattern. List binding sources in order starting wi
 
 GitLab and GitHub Issues read up to 50 pages of 100, Jira up to 10,000 records. After a full scan, overlapping update windows refresh membership. Full scans reconcile deletions hourly. Jira generates transport queries from the validated prefix and poll window. No tracker expression belongs in a selector.
 
-## Selector migration
+## Process migration
 
-1. Retain the old executable and check trusted projects with the old `wh factory plan`. Prepare private `.factory/config.next.yaml` alongside config.yaml. Keep source identities, permissions, workflows and project IDs unchanged during conversion.
-2. With the new executable run `wh factory migrate --cwd ROOT`. Compare each printed fingerprint with the old plan. Review additions and removals against the last durable membership. For an additional same-snapshot comparison, translate old policy into private `.factory/compare.yaml` keyed by project ID then workflow name, each value a boolean CEL expression over the new facts. Cover every route. A mismatch on an open record within the authorized source scope blocks migration. Remove this optional file after cutover. The preview performs reads only. Regular preview uses config.yaml.
-3. Stop scheduling and other queue writers. Recheck the plan. Run `wh factory migrate --cwd ROOT --apply` once per trusted workspace. The migration reconstructs the trusted 0.17 fingerprint and rejects changes to source identity, workflow bytes, permissions and event rules. This command authorizes the reviewed replacement, takes a private SQLite and YAML backup, rescans, installs the candidate, and rebinds jobs on the prior trusted policy. Held jobs remain held. Other policy versions stay untouched. No prior trust means use explicit initialization after review. Never initialize to bypass a migration failure.
-4. Verify plan, status, pauses, bindings and cursors before restarting. For rollback while stopped restore each config and the earliest queue backup from this upgrade together with the old executable. Keep backups private. Inspect the queue before resuming after any external activity.
+1. Keep the 0.18 binary and compare trusted routes with its `wh factory plan`. Prepare `.factory/config.next.yaml` and any new Markdown alongside the current files. Retain existing templates until migration. Remove `ci_handoff`. Declare each author and intake explicitly. Review the graph and every capability, including any reviewer return flag.
+2. Use the new `wh factory migrate --cwd ROOT` to compare fingerprints. Review `steps`, transitions, workflow budgets and text locally. The migration checks the previous identity, selectors, sources and event permissions. It permits new workflow policies and explicit returns. The operator authorizes the replacement policy with apply.
+3. Stop queue writers and drain active jobs, turns, waits, retries and pending actions. Run `wh factory migrate --cwd ROOT --apply` with the scheduler stopped. The command locks the scheduler, backs up the original configuration and SQLite database, changes matching job fingerprints and installs the new file. It preserves membership, cursors, holds and history. Prior CI records remain frozen and cannot resume. Resolve those cases individually.
+4. Check plan and status for every workspace before restarting. For rollback before dispatch, stop all writers, restore original configs and the first database backup as one set and reinstall the previous executable.
 
 ```sh
 wh factory plan --cwd /path/to/workspace
@@ -183,7 +183,7 @@ To override limits, declare the name under `workflows` in YAML. To enable automa
 
 Use `wh factory start --manual-only` to process queued work and its approved handoffs without polling other labels. Review the queue first. A regular start also polls for changes. The pilot inherits Codex sandbox and tool approval settings unless explicitly configured. Tool permissions are separate from business approval.
 
-Put `{issue} $triage` in the private triage workflow. Factory expands the issue to a GitLab link or a Jira key. The agent receives the rendered text directly. Project skills own investigation, approval, publication and tracker updates. Discuss decisions naturally in Codex. Factory reads the tracker and can acknowledge accepted commands with a configured reaction. It does not parse approval words or require a response schema. Delivery workflows can also use `{branch}`, `{base}`, `{target}`, `{reviewer}` and `{reason}`.
+Declare `steps: {triage: {kind: intake}}`. Put `{issue} $triage` in the private triage workflow. Factory expands the issue to a GitLab link or a Jira key. The agent receives the rendered text directly. Project skills own investigation, approval, publication and tracker updates. Discuss decisions naturally in Codex. Factory reads the tracker and can acknowledge accepted commands with a configured reaction. It does not parse approval words or require a response schema. Delivery workflows can also use `{branch}`, `{base}`, `{target}`, `{reviewer}` and `{reason}`.
 
 After GitLab triage, Factory verifies a new comment by the configured account and the resolved gate. A matching implementation selector with the delivery gate can start a separate thread. The selector and triage paths use one job key. Another comment by the same account during the turn may satisfy the comment check.
 
@@ -201,8 +201,7 @@ name is active. Use the current branch for retries and follow-up reviews.
 On resume or completion Factory checks the recorded worktree identity, local
 branch reflog and ancestry from the original base. A switch, missing proof,
 unrenamed branch or mismatched MR requires inspection. Do not delete a
-conflicting checkout to retry. A GitLab `implement` job that retains Draft
-waits for operator input instead of trying to remove the scope limit.
+conflicting checkout to retry. GitLab author steps must return a Draft MR.
 
 ## Operational limits
 
@@ -278,12 +277,29 @@ is not a failed task.
 
 Use a personal private project owned by the authenticated GitHub CLI user. Only trusted operators should have write access. Each editor can authorize work. The pilot rejects public projects and boards over 100 items. Bind fields by ID. Partition is a single-select field that maps cards to distinct repository areas. The result field receives the configured progress text. The activate gate allows writing the active option. The paused gate identifies intentional holds. Archived cards are excluded.
 
-Use owner-only files. Replace the example IDs using the project and field listings. Create the three Markdown workflows locally. Tell the implementer to rename its temporary branch, push a task branch and open a PR against main. Forbid merge, publication and service changes. Give the reviewer a read-only workflow and require an independent check of the exact head.
+Use owner-only files. Replace the example IDs using the project and field listings. Create the four Markdown workflows locally. Tell the implementer to rename its temporary branch, push a task branch and open a PR against main. Forbid merge, publication and service changes. Give the reviewer a read-only workflow and require an independent check of the exact head.
 
 ```yaml
 host: github.com
 worktree_base: main
 max_attempts: 6
+steps:
+  implement: {kind: author}
+  review: {kind: card}
+  inspect: {kind: verdict}
+rules:
+  checks:
+    event: workflow.completed
+    when: 'event.result == "PUSHED"'
+    action: {wait: ci, ref: event.output.mr_pipeline, timeout: 2h}
+  inspect:
+    event: ci.completed
+    when: 'event.wait == "checks" && event.status == "success"'
+    action: {workflow: inspect, session: new}
+  accepted:
+    event: workflow.completed
+    when: 'event.result == "GO"'
+    action: {complete: true}
 branch: {template: 'card-{key}', pattern: '^card-([A-Za-z0-9_-]+)$', sources: [branch]}
 fields:
   action: {type: string, source: {field_id: ACTION_ID}, optional: true}
@@ -298,6 +314,7 @@ selectors:
 workflows:
   triage: {sandbox: read-only}
   implement: {}
+  inspect: {sandbox: read-only}
   review: {sandbox: read-only}
 projects:
   catalog:
@@ -317,75 +334,56 @@ Preview the project and worktree base before initialization. Configure the proje
 
 Board projects use field selectors only. Standalone PR card Review requires a final PASS line with the current head SHA. An implementation additionally requires successful checks and a distinct reviewer thread. Open issues must match the repository. Drafts route by area. PR cards support Review only. Archived cards are excluded. Pausing requests an interrupt on the next poll. External actions already performed remain in effect. Restore the same selection to resume. The implementation gate checks a non-draft same-repository PR, main target, local head, mergeability and successful reported checks. It runs a separate agent thread and verifies the verdict against the current SHA. This records agent review only. GitHub branch protection and maintainer approval still apply.
 
-## CI handoff
 
-Set `ci_handoff` in workspace, group or project scope. Leave it unset for the legacy workflow. Only Factory implementation and delivery jobs use this protocol. Event commands and standalone agents keep their existing workflows. Inspect the effective mode with `wh factory plan`. Update trusted workflow templates together with configuration while stopped and idle. Remove instructions to wait, deploy or perform release steps from the implementer. Reconcile policy fingerprints before restarting. Preserve all prior decisions, cursors and pending work.
+## Workflow transitions
 
-| Mode | After green CI |
-| --- | --- |
-| `review` | GitHub, independent read-only review. The implementer must leave a ready PR. No GitHub approval or publication is inferred. |
-| `gated` | GitLab, stop for explicit owner admission before running the configured check-release workflow. |
-| `check-release` | GitLab, use only with standing permission to run the check and publish the verdict. |
-| `owner` | Stop for owner action without automatic review. |
+Give each capability a local workflow name, a Markdown file and an execution policy under `workflows`. Only `author` provisions a linked checkout. A source selector can also start an intake, a standalone card or an ordinary workflow. Each protected step runs after a verified transition. A manual verdict on a pinned MR grants assessment only. Use `template` on a verdict to select another configured prompt.
 
-Subscribe to changes and CI on the same provider. The author finishes tests, review, push, change description and CI launch, then ends the turn with `WAIT_CI 42 <full-source-sha>`. Intermediate pushes do not dispatch anything. Look for the handoff receipt and waiting_external in status. The daemon stores the original thread and change number, reads the current target and pipeline or sorted check references and polls every minute. It reserves the issue without holding a model slot. GitHub requires all reported checks to succeed. GitLab requires a successful head pipeline for the exact source revision. Missing or stale pipelines time out after ten minutes. Inspect cancelled runs at the provider and retry there. Factory never changes runner capacity. Access errors, ambiguous receipts and changed candidates require inspection. Never override a stale result.
+This GitLab fragment assumes a pinned owner, feedback marker, branch policy, reviewer, delivery and handoff gates and subscriptions for changes and CI. Configure selectors separately. Replace each name consistently to change the process.
 
-For gated projects, review the displayed candidate, then only on explicit owner instruction run
-`wh factory authorize-check TASK MR SOURCE_SHA TARGET_SHA`.
-This admits a check on those inputs only. No merge or deployment authority follows. The scheduler revalidates before dispatch and after the verdict. A changed target invalidates an admitted candidate. A failed pipeline returns the original author with failed job references. Check the updated change again after repair.
+```yaml
+steps:
+  build: {kind: author}
+  inspect: {kind: verdict, publish: true}
+  assess: {kind: verdict, publish: true, requires: [inspect]}
+  transfer: {kind: handoff, requires: [inspect, assess]}
+rules:
+  candidate:
+    event: workflow.completed
+    when: 'event.result == "PUSHED"'
+    action: {wait: ci, ref: event.output.mr_pipeline, timeout: 2h}
+  green:
+    event: ci.completed
+    when: 'event.wait == "candidate" && event.status == "success"'
+    action: {workflow: inspect, session: new}
+  repair:
+    event: workflow.completed
+    when: 'event.result == "NO-GO" && event.output.fixable && !event.manual'
+    action: {workflow: build, session: implementer}
+  failed:
+    event: ci.completed
+    when: 'event.wait == "candidate" && event.status == "failed"'
+    action: {workflow: build, session: implementer}
+  reviewed:
+    event: workflow.completed
+    when: 'event.workflow == "inspect" && event.result == "GO"'
+    action: {workflow: assess, session: new}
+  approved:
+    event: workflow.completed
+    when: 'event.workflow == "assess" && event.result == "GO"'
+    action: {workflow: transfer, session: new}
+  done:
+    event: workflow.completed
+    when: 'event.workflow == "transfer" && event.result == "DONE"'
+    action: {complete: true}
+```
 
-Use an approved `check-release` workflow. A configured `ci-check-release` workflow takes precedence for managed checks so manual commands can keep a different publication policy. Avoid overlapping ci.completed rules, which are rejected at load time. Configure the publishing account, trusted reviewers and a single matching comment rule for implementer feedback. The checker verifies the project gates and integration tree, publishes one MR note per verdict when allowed, then reports GO or CHANGES with its note ID. The first line starts with the reserved WH-CI/1 receipt supplied by the scheduler. A GO must include the verified TREE line. Changes must mention the owner and include the configured feedback marker and findings. Factory re-reads that exact note and uses the configured event rule. The feed skips reserved receipts to prevent duplicate work. GitLab requires an owner-authored MR on the issue branch, completed issue-label handoff, removal of Draft and any configured reviewer. Jira requires the issue or parent binding, Draft and, for delivery, verified QA assignment, status and comment. Stop if the project requires a decision. Never infer publication from a model report. Uncertain dispatches require operator inspection before retry.
+The author verifies locally and pushes before returning a report with a final line such as `WH_RESULT {"result":"PUSHED","mr":42,"sha":"<full commit>"}`. Each verdict receives its own thread. The technical reviewer examines the diff. The next assessor consumes the same verified review and checks remaining gates. Return GO, NO-GO with a boolean fixable flag, or BLOCKED in the same envelope. Factory writes the GitLab note and reads it back. Require earlier GO notes by name. A repair invalidates those proofs on the next push. The handoff workflow removes Draft, assigns the reviewer and updates tracker state. Factory verifies the effects before accepting DONE. No self-approval is needed.
 
-Use `wh factory status --json` for CI phase, pinned inputs, poll count, elapsed completed wait seconds, turn counts and observed thread token totals. For a live wait add elapsed time since Since. Counters reflect observed events, not billing. A poll does not call a model.
+CEL exposes event.workflow, result, wait, status, output.fixable, manual and attempt under the event prefix. Choose one action per rule. Missing or ambiguous matches, `stop`, timeouts, cancellations, uncertain effects and exhausted max_attempts require inspection. CI waits release agent slots. Only the internal controller emits these events. Configure `return_to_delivery: true` on an explicitly trusted implementer feedback rule to re-enter a bound delivery. Preserve tracker holds.
 
-### Separate GitLab review and release assessment
+### Separate integration pipeline
 
-For an owner-managed GitLab delivery, select `ci_handoff: check-release`
-and register `ci-review`, `check-release` and `delivery` workflows.
-Optionally register `ci-check-release` for the automatic release prompt.
-This opts in to independent review **after** local verification, final push
-and green CI. The implementer may return `RETRY_VERIFY` for a transient
-pre-push error. Existing MRs require a unique issue branch, matching owner,
-and a clean verified linked checkout.
+The [synthetic policy and executable trace](../../internal/app/factory_process_test.go) demonstrate Jira and GitLab. Require an explicit guard covering scope and permission. Restrict the deployment account to the intended test environment. Set step environment and ref and matching action inputs.environment. A deploy step returns STARTED with deploy_pipeline containing id, sha and ref. Wait on event.output.deploy_pipeline. Factory checks project, integration head, candidate ancestry and the environment deployment. Keep the MR in Draft. Route a failure to read-only diagnosis.
 
-The reviewer and release checker start in separate fresh threads. Each
-publishes its own stage-specific `WH-CI/1` receipt. Review GO preserves Draft.
-The checker reuses the verified review note, rechecks its applicability and
-completes the configured handoff. The scheduler verifies the exact review
-again before dispatch and at completion. CHANGES from either stage returns
-to the implementer. BLOCKED must include a published reason. Two review
-rounds cover the whole task. A changed target or pipeline invalidates proof.
-A changed source or ambiguous ownership requires inspection.
-
-An authorized MR `check-release` event or a pinned CLI assessment must
-publish its result too. Missing independent evidence uses NEEDS_REVIEW
-with a note ID and starts the review loop. If the agent returns no usable result, Factory checks for an existing receipt and may publish a fixed BLOCKED notice. Reserve the receipt prefix for
-Factory. Do not authorize arbitrary commands from untrusted comments.
-
-After a policy upgrade and initialization, stop scheduling and inspect
-`wh factory reconcile TASK`. Add `--apply` to rebind an idle legacy
-triage or delivery. Existing human handoffs stay paused until resumed. Other attached MRs re-enter verification on restart.
-Inspect any existing permissions and owner decisions before applying.
-
-To import a finished legacy handoff, inspect the published GO yourself and use
-`wh factory reconcile TASK GO_NOTE_ID` before adding `--apply`. This reads
-the existing note and validates owner, exact refs, integration tree, CI,
-issue labels, Draft removal and reviewer. It never performs handoff actions.
-
-A rejected repair resume may recover in a fresh implementer thread only
-after an explicit writer conflict, a completed last turn handing off the
-exact MR and SHA, and a clean matching checkout. Active or uncertain work
-is never replayed. The previous writer ID remains in the job history.
-
-Manual checks can publish an assessment without permission to implement.
-A paused delivery or restricted owner command cannot start repairs or
-handoff. Only a matching independent review recorded by Factory can support
-a manual GO. For CLI requests always pass `--mr IID --sha FULL_SHA`.
-A missing receipt can request a review on an authorized delivery.
-
-The internal CHANGES receipt uses the configured trusted comment rule.
-For external human feedback, explicitly set `return_to_delivery: true` on
-an implementer prompt rule for trusted reviewers to re-enter this loop.
-Use a requested-changes event or an owner mention and the exact configured feedback marker. Ordinary comments retain their configured prompt.
-After a policy change, inspect `wh factory plan` and follow the offline
-initialization procedure before restarting the daemon.
+A notify step requires a successful matching deployment, a recipient, a mention, the posting account, a scenario and the handoff gate. Return DONE with the numeric comment ID. Factory reads the issue and verifies the comment, operation ID and exact pipeline link before any subsequent report workflow. Provider permissions, integration ancestry and connector support for plain-text comments must be verified locally before enabling the route.

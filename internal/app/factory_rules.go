@@ -18,7 +18,10 @@ type eventRule struct {
 	Action      ruleAction
 }
 type ruleAction struct {
-	ReturnToDelivery                                   bool `yaml:"return_to_delivery,omitempty" json:",omitempty"`
+	Ref, Wait, Timeout, Stop                           string     `json:",omitempty"`
+	Complete                                           bool       `json:",omitempty"`
+	Inputs                                             stepInputs `json:",omitzero"`
+	ReturnToDelivery                                   bool       `yaml:"return_to_delivery,omitempty" json:",omitempty"`
 	Command, Workflow, Prompt, Session, Busy, Reaction string
 	Allowed                                            []string
 	RequireOwnerMR                                     bool `yaml:"require_owner_mr,omitempty" json:",omitempty"`
@@ -87,6 +90,9 @@ func (r *route) prepareRules() error {
 			return fmt.Errorf("rule %s: %w", name, e)
 		}
 		a := v.Action
+		if a.ReturnToDelivery && (a.Session != "implementer" || a.Prompt == "" || a.Busy == "interrupt" || !(normalized(v.Event) == "review.submitted" || normalized(v.Event) == "comment.created" && eventSubject(v) == "change")) {
+			return fmt.Errorf("invalid review return for %s", name)
+		}
 		if a.RequireOwnerMR && eventSubject(v) != "change" && !strings.HasPrefix(v.Event, "change.") && !strings.HasPrefix(v.Event, "review.") {
 			return fmt.Errorf("%s requires an MR event", name)
 		}
@@ -134,7 +140,7 @@ func (r route) matches(rule eventRule, a activity) (bool, error) {
 		return false, nil
 	}
 	// Run expressions only inside the locally authorized actor boundary.
-	if a.Kind != "ci.completed" && (a.Author.ID <= 0 || a.Author.ID != r.Owner.ID && !slices.Contains(r.Trusted, a.Author.ID)) {
+	if a.Author.ID <= 0 || a.Author.ID != r.Owner.ID && !slices.Contains(r.Trusted, a.Author.ID) {
 		return false, nil
 	}
 	return r.evaluate(rule, a, subject, id, kind)

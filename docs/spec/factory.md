@@ -114,7 +114,7 @@ Manual workflow names come from Markdown filenames. The built-in names `triage`,
 
 A workflow defines the next actor and which tracker updates are permitted. Private engineering questions go to the operator in Codex. Post to a tracker only where the workflow authorizes it. Removing Draft, merging and releasing each require applicable authority. Honor any narrower task-specific handoff.
 
-The optional [CI handoff](../workflows/factory.md#ci-handoff) replaces the waiting step for Factory implementation and delivery jobs. An explicit final turn marker transfers ownership. Store the issue, author thread, change, source and target revisions, pipeline references, stage counters and decision in one durable job. No waiting slot or model call is permitted. Reject competing CI event rules, stale verdicts and replays. Preserve project admission, publication, label and QA gates. Gated routes require an owner decision on the displayed candidate before independent verification.
+[Workflow transitions](../workflows/factory.md#workflow-transitions) bind trusted internal events to private CEL rules. Persist the writer, candidate, verdict proofs, decision history and wait deadline with the job. Candidate and deployment pipelines have independent identities. Keep the scheduler free of model calls during waits. The 0.19 migration preserves historical CI data and refuses live waits.
 
 Example of `workflows/delivery.md` for a review handoff without scheduler-managed CI.
 
