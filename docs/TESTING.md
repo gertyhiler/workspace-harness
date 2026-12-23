@@ -45,6 +45,10 @@ python3 scripts/checks/benchmark.py dist/wh context 'hook codex'
 - Git tests redirect a synthetic HTTPS origin to a local Git fixture. They cover provisioning, remote drift, stale tracking and a dirty checkout. Scheduler tests substitute command runners for all three platforms and validate the launchd plist on macOS. Native job registration, firing and removal require disposable user sessions on each OS.
 - The SkillsX rehearsal installs four packages and replays the documented operator steps with a reviewed project fixture. It checks discovery, aliases, ambiguity, membership, map restoration, skill projection and rollback. No claim of autonomous map inference, model-quality evaluation or real pilot acceptance.
 
+## OpenCode adapter smoke test
+
+Run `python3 scripts/checks/clients.py dist/wh opencode` with each of OpenCode 1.19.6 and 2.5.1 on PATH. Allow time for client dependency installation in a fresh home. Agent discovery must exit successfully without plugin load errors. The loopback provider rejects requests intentionally. Identify the main request by its nonempty tools and sole user message `ping`. Require a main request in both directories, one WH marker in each workspace system prompt and none in any request from the unrelated directory. Auxiliary requests may omit the marker.
+
 ## Checkout preparation
 
 On macOS or Linux run `make setup verify build`, `go test -race ./...` and `.venv/bin/python scripts/checks/worktree.py dist/wh`. The rehearsal reads the YAML blocks in the [operator example](workflows/worktree.md), checks their schemas, creates two temporary Git repositories and verifies the effective links and copies. The Go tests exercise default and custom Git hooks, concurrent checkouts, interrupted journals and changed user files. The offline Linux container uses the cross-built CLI as WH_TEST_BINARY. Windows cross-builds check compilation only. Record real IDE and Codex checkout behavior separately.

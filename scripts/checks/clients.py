@@ -53,18 +53,54 @@ trust_level = "trusted"
         cfg.write_text(json.dumps({"provider": {"probe": {"npm": "@ai-sdk/openai-compatible",
             "name": "Probe", "options": {"baseURL": url, "apiKey": "test"},
             "models": {"test": {"name": "Test"}}}}}))
-        args = ["opencode", "--standalone","--print-logs","--log-level","debug", "run", "-m", "probe/test", "ping"]
+        version = subprocess.check_output(["opencode", "--version"], cwd=cwd, env=env, text=True).strip()
+        legacy = version.startswith("1.")
+        listing = ["agent", "list"] if legacy else ["debug", "agents"]
+        flags = [] if legacy else ["--standalone"]
+        args = ["opencode", *flags, "--print-logs"]
+        loaded = subprocess.run([*args, *listing], cwd=cwd, env=env, capture_output=True, timeout=120)
+        check_load(loaded)
+        loaded.check_returncode()
+        args += ["run", "-m", "probe/test", "ping"]
+    probe(args, cwd, env, 1)
+    if client == "opencode":
+        outside = tmp / "unrelated"
+        outside.mkdir()
+        probe(args, outside, env, 0)
+
+
+def check_load(proc):
+    if b"failed to load plugin" in (proc.stderr + proc.stdout).lower():
+        raise SystemExit(f"plugin load failed (exit {proc.returncode})")
+
+
+def check_opencode(requests, expected):
+    main = []
+    for body in requests:
+        request = json.loads(body)
+        messages = request["messages"]
+        users = [m["content"] for m in messages if m["role"] == "user"]
+        # The 1.x title generator also receives ping, but has no tools.
+        if request.get("tools") and users == ["ping"]:
+            main.append(sum(m["content"].count("[WH workspace]") for m in messages
+                            if m["role"] == "system"))
+        if body.count(b"[WH workspace]") > expected:
+            raise SystemExit("unexpected WH marker in OpenCode request")
+    if not main or any(count != expected for count in main):
+        raise SystemExit(f"expected {expected} WH markers in each main OpenCode prompt, got {main}")
+
+
+def probe(args, cwd, env, expected):
     bodies.clear()
-    try:
-        proc = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=25)
-        diagnostic = (proc.stderr + proc.stdout).decode(errors="replace")
-    except subprocess.TimeoutExpired:
-        diagnostic = "timeout"
+    # The model stub deliberately rejects requests. Agent discovery must exit zero.
+    proc = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=25)
+    check_load(proc)
     counts = [b.count(b"[WH workspace]") for b in bodies]
-    print(client, "marker counts in local requests:", counts, flush=True)
-    if not counts or max(counts) != 1:
-        print("\n".join(l[:1400] for l in diagnostic.splitlines() if "failed to load plugin" in l.lower())[-1200:]); print(diagnostic[-300:])
-        raise SystemExit(1)
+    print(args[0], cwd.name, "marker counts in local requests:", counts, flush=True)
+    if args[0] == "opencode":
+        check_opencode(bodies, expected)
+    elif not counts or max(counts) != expected:
+        raise SystemExit(f"expected a local request with a maximum of {expected} markers")
 
 
 if __name__ == "__main__":
