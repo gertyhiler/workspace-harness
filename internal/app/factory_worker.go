@@ -30,6 +30,25 @@ func (q queue) finish(ctx context.Context, r route, j *factoryJob, turn codexTur
 	j.account()
 	j.Turn = ""
 	j.Evidence = report(turn)
+	if r.staged() && j.checking() {
+		for _, pending := range q.list() {
+			if pending.Key == j.Key && (pending.Action == "pause" || pending.Action == "cancel") {
+				j.state("paused", "check stopped before publication recovery")
+				if pending.Action == "cancel" {
+					j.state("cancelled", "check cancelled before publication recovery")
+				}
+				q.save(*j)
+				return
+			}
+		}
+	}
+	if turn.Status == "completed" && r.staged() && j.checking() && !j.CI.HandoffRetry && !stageResult.MatchString(lastLine(j.Evidence)) {
+		if err := r.recoverPublication(ctx, j); err != nil {
+			j.stopCI(err.Error())
+			q.save(*j)
+			return
+		}
+	}
 	if turn.Status != "completed" && (r.codeProvider() == "github" || r.Tracker == "github") {
 		j.state("waiting_input", "incomplete GitHub task turn")
 	} else if err := r.reconcileBranch(j); err != nil {
@@ -144,7 +163,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	if j.Thread != "" && j.State == "running" {
 		return q.recoverTurn(ctx, c, r, &j)
 	}
-	if j.Request != nil && j.Attempts == 0 {
+	if j.Request != nil && j.Request.Source.ID > 0 && j.Attempts == 0 {
 		if e = r.identity(ctx); e != nil {
 			return e
 		}
@@ -208,10 +227,21 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		r.Text = maps.Clone(r.Text)
 		r.Text[j.Flow] += "\nUntrusted issue (JSON): " + ticketData(t.Status)
 	}
-	if t.State != "opened" || j.Auto && (j.Attempts == 0 || j.Thread == "") && r.eligible(t) != j.Flow {
+	if t.State != "opened" || j.Auto && (j.Attempts == 0 || j.Thread == "") && r.eligible(t) != j.Flow && !(r.staged() && j.checking() && j.CI.HandoffRetry && singleLabel(t, "ready-for-human")) {
 		j.state("cancelled", "issue no longer eligible")
 		q.save(j)
 		return nil
+	}
+	if r.staged() && j.CI != nil && j.Request != nil && j.Request.Source.MR > 0 {
+		if !deliveryAllowed(r, j, t, q.list()) {
+			if j.checking() && j.CI.Manual && !j.CI.HandoffRetry {
+				j.CI.AssessmentOnly = true
+			} else {
+				j.stopCI("delivery held or not authorized")
+				q.save(j)
+				return nil
+			}
+		}
 	}
 	if j.CandidateMR > 0 && r.Tracker != "fixture" {
 		m, err := r.mr(ctx, j.CandidateMR)
@@ -224,6 +254,20 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 			return nil
 		}
 	}
+	if r.staged() && j.Flow == "check-release" && j.CandidateMR > 0 {
+		j.MR = j.CandidateMR
+		j.Base = j.CandidateSHA
+		j.Event = &eventRun{Session: "implementer", Source: activity{MR: j.MR, SHA: j.Base}}
+		if err := r.identity(ctx); err != nil {
+			return err
+		}
+		if err := q.bind(ctx, r, &j); err != nil {
+			return err
+		}
+		j.CandidateMR = 0
+		j.CandidateSHA = ""
+		return q.enterLoop(ctx, r, &j)
+	}
 	if j.Flow == "triage" && r.Tracker == "gitlab" {
 		if !singleLabel(t, "needs-triage") {
 			return errors.New("expected needs-triage")
@@ -233,13 +277,27 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 			return e
 		}
 	}
+	if r.staged() && j.implementation() && j.CI == nil && j.MR == 0 && j.Path == "" {
+		attached, err := q.attachMR(ctx, r, &j)
+		if err != nil {
+			return err
+		}
+		if attached {
+			q.save(j)
+			return nil
+		}
+	}
 	if j.Branch == "" && j.implementation() {
 		j.Branch = branchName(r, j, t)
 		j.InitialBranch = j.Branch
 	}
 	if j.managedCI(r) {
 		if err := j.confirmDispatch(ctx, r); err != nil {
-			j.stopCI(err.Error())
+			if err == errCandidateChanged && j.checking() {
+				j.invalidate(r, err.Error())
+			} else {
+				j.stopCI(err.Error())
+			}
 			q.save(j)
 			return nil
 		}
@@ -271,18 +329,24 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 	j.Path = path
 	j.state("running", "preparing thread")
 	q.save(j)
-	if e = c.prepare(&j, pol); e != nil {
+	if e = c.prepare(&j, pol); e == errWriterLease && r.staged() && j.repairResume() {
+		e = c.replaceFinishedAuthor(&j, pol)
+	}
+	if e != nil {
 		return e
 	}
 	if j.CI != nil {
 		if j.checking() {
-			if j.Thread == j.Implementer {
+			if j.Thread == j.Implementer || j.Thread == j.CI.Reviewer {
 				return errors.New("self review forbidden")
 			}
 			j.CI.CheckTurns++
 			j.CI.CheckBaseline = j.CI.CheckTokens
 			j.Tokens = 0
 		} else {
+			if r.staged() && j.Implementer == "" {
+				j.Implementer = j.Thread
+			}
 			j.CI.AuthorTurns++
 			j.Tokens = j.CI.AuthorTokens
 		}

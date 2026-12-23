@@ -268,6 +268,10 @@ func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir 
 				continue
 			}
 			delete(interrupted, j.Key)
+			if r.staged() && j.recoverRejectedResume() {
+				q.save(j)
+				js[i] = j
+			}
 			if j.Action != "" && (j.Turn == "" || j.Action == "boost") {
 				q.handle(&j, r)
 				js[i] = j

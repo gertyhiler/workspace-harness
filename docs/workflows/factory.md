@@ -300,3 +300,56 @@ This admits a check on those inputs only. No merge or deployment authority follo
 Use an approved `check-release` workflow. A configured `ci-check-release` workflow takes precedence for managed checks so manual commands can keep a different publication policy. Avoid overlapping ci.completed rules, which are rejected at load time. Configure the publishing account, trusted reviewers and a single matching comment rule for implementer feedback. The checker verifies the project gates and integration tree, publishes one MR note per verdict when allowed, then reports GO or CHANGES with its note ID. The first line starts with the reserved WH-CI/1 receipt supplied by the scheduler. A GO must include the verified TREE line. Changes must mention the owner and include Review: Changes required with findings. Factory re-reads that exact note and uses the configured event rule. The feed skips reserved receipts to prevent duplicate work. GitLab requires an owner-authored MR on the issue branch, completed issue-label handoff, removal of Draft and any configured reviewer. Jira requires the issue or parent binding, Draft and, for delivery, verified QA assignment, status and comment. Stop if the project requires a decision. Never infer publication from a model report. Uncertain dispatches require operator inspection before retry.
 
 Use `wh factory status --json` for CI phase, pinned inputs, poll count, elapsed completed wait seconds, turn counts and observed thread token totals. For a live wait add elapsed time since Since. Counters reflect observed events, not billing. A poll does not call a model.
+
+### Separate GitLab review and release assessment
+
+For an owner-managed GitLab delivery, select `ci_handoff: check-release`
+and register `ci-review`, `check-release` and `delivery` workflows.
+Optionally register `ci-check-release` for the automatic release prompt.
+This opts in to independent review **after** local verification, final push
+and green CI. The implementer may return `RETRY_VERIFY` for a transient
+pre-push error. Existing MRs require a unique issue branch, matching owner,
+and a clean verified linked checkout.
+
+The reviewer and release checker start in separate fresh threads. Each
+publishes its own stage-specific `WH-CI/1` receipt. Review GO preserves Draft.
+The checker reuses the verified review note, rechecks its applicability and
+completes the configured handoff. The scheduler verifies the exact review
+again before dispatch and at completion. CHANGES from either stage returns
+to the implementer. BLOCKED must include a published reason. Two review
+rounds cover the whole task. A changed target or pipeline invalidates proof.
+A changed source or ambiguous ownership requires inspection.
+
+An authorized MR `check-release` event or a pinned CLI assessment must
+publish its result too. Missing independent evidence uses NEEDS_REVIEW
+with a note ID and starts the review loop. If the agent returns no usable result, Factory checks for an existing receipt and may publish a fixed BLOCKED notice. Reserve the receipt prefix for
+Factory. Do not authorize arbitrary commands from untrusted comments.
+
+After a policy upgrade and initialization, stop scheduling and inspect
+`wh factory reconcile TASK`. Add `--apply` to rebind an idle legacy
+triage or delivery. Existing human handoffs stay paused until resumed. Other attached MRs re-enter verification on restart.
+Inspect any existing permissions and owner decisions before applying.
+
+To import a finished legacy handoff, inspect the published GO yourself and use
+`wh factory reconcile TASK GO_NOTE_ID` before adding `--apply`. This reads
+the existing note and validates owner, exact refs, integration tree, CI,
+issue labels, Draft removal and reviewer. It never performs handoff actions.
+
+A rejected repair resume may recover in a fresh implementer thread only
+after an explicit writer conflict, a completed last turn handing off the
+exact MR and SHA, and a clean matching checkout. Active or uncertain work
+is never replayed. The previous writer ID remains in the job history.
+
+Manual checks can publish an assessment without permission to implement.
+A paused delivery or restricted owner command cannot start repairs or
+handoff. Only a matching independent review recorded by Factory can support
+a manual GO. For CLI requests always pass `--mr IID --sha FULL_SHA`.
+A missing receipt can request a review on an authorized delivery.
+
+The internal CHANGES receipt uses the configured trusted comment rule.
+For external human feedback, explicitly set `return_to_delivery: true` on
+an implementer prompt rule for trusted reviewers to re-enter this loop.
+Use a requested-changes event or an owner mention and the exact marker
+`Review: Changes required`. Ordinary comments retain their configured prompt.
+After a policy change, inspect `wh factory plan` and follow the offline
+initialization procedure before restarting the daemon.

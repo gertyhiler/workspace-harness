@@ -163,6 +163,9 @@ func (q queue) enqueueFrom(r route, id, flow string, auto bool, choice selection
 	}
 	wantsMR := strings.Contains(r.Text[flow], "{mr.iid}")
 	wantsSHA := strings.Contains(r.Text[flow], "{mr.sha}")
+	if r.staged() && flow == "check-release" {
+		wantsMR, wantsSHA = true, true
+	}
 	if wantsMR != wantsSHA || wantsMR != (choice.CandidateMR > 0) {
 		return "", errors.New("candidate workflows require both {mr.iid} and {mr.sha} with --mr and --sha")
 	}

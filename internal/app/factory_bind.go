@@ -209,6 +209,9 @@ func (q queue) eventWorker(ctx context.Context, c *codexClient, r route, j facto
 			return errors.New("implementer directory changed")
 		}
 	}
+	if r.staged() && j.MR > 0 && (j.Flow == "check-release" || j.Flow == "command" && r.reviewReturn(j)) {
+		return q.enterLoop(ctx, r, &j)
+	}
 	if j.Event.Interrupt && j.Event.Prompt == "" && j.Flow == "command" {
 		j.state("completed", "interrupt processed")
 		q.save(j)

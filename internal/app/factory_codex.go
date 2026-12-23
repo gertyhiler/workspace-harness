@@ -47,7 +47,10 @@ type envelope struct {
 	ID     json.RawMessage
 	Method string
 	Result rpcResult
-	Error  *struct{ Code int }
+	Error  *struct {
+		Code    int
+		Message string
+	}
 	Params struct {
 		ThreadID   string
 		Turn       codexTurn
@@ -101,6 +104,9 @@ func (c *codexClient) call(method string, params obj) (rpcResult, error) {
 			continue
 		}
 		if msg.Error != nil {
+			if method == "thread/resume" && msg.Error.Code == -32600 && msg.Error.Message == "thread "+fmt.Sprint(params["threadId"])+" already has an active writer" {
+				return empty, errWriterLease
+			}
 			return empty, fmt.Errorf("Codex %s rejected (%d)", method, msg.Error.Code)
 		}
 		return msg.Result, nil
@@ -160,7 +166,7 @@ func (c *codexClient) prepare(j *factoryJob, pol policy) error {
 func (c *codexClient) begin(j *factoryJob, r route, pol policy) error {
 	label := "Factory · " + r.ID + " " + j.Issue + " · " + j.Flow
 	if j.checking() {
-		label += " · " + r.checkFlow()
+		label += " · " + j.stage(r)
 	}
 	prompt := assignment(*j, r)
 	args := obj{"threadId": j.Thread, "input": []obj{{"type": "text", "text": prompt}}}
