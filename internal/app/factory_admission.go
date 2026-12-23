@@ -22,6 +22,11 @@ func deliveryAllowed(r route, j factoryJob, t ticket, jobs []factoryJob) bool {
 	if j.Request != nil && j.Request.Prompt != "" && r.Rules[j.Request.Rule].Action.Command != "" {
 		return false
 	}
+	source := j.CI.Source
+	if j.Request != nil && j.Request.Source.MR == j.MR && j.Request.Source.SHA != "" {
+		// WAIT_CI may point at an authorized repair of the requested revision.
+		source = j.Request.Source.SHA
+	}
 	approved := singleLabel(t, "ready-for-agent") && r.eligible(t) == "delivery"
 	for _, old := range jobs {
 		if old.Route != j.Route || old.Issue != j.Issue || !old.implementation() {
@@ -30,13 +35,19 @@ func deliveryAllowed(r route, j factoryJob, t ticket, jobs []factoryJob) bool {
 		if old.Action == "pause" || old.Action == "cancel" {
 			return false
 		}
-		if old.Key == j.Key || old.Request != nil {
+		if old.Key == j.Key {
 			continue
 		}
-		if old.State == "paused" || old.State == "cancelled" || old.State == "waiting_input" || old.State == "failed" {
+		if old.State == "paused" || old.State == "cancelled" {
 			return false
 		}
-		if old.MR == j.MR && old.Policy == j.Policy && old.State == "completed" && old.CI != nil && old.CI.Phase == "done" && old.CI.Source == j.CI.Source && singleLabel(t, "ready-for-human") {
+		if old.Request != nil && old.Request.Source.MR > 0 && (old.CI == nil || old.CI.AssessmentOnly) {
+			continue
+		}
+		if old.State == "waiting_input" || old.State == "failed" {
+			return false
+		}
+		if old.MR == j.MR && old.Policy == j.Policy && old.State == "completed" && old.CI != nil && old.CI.Phase == "done" && old.CI.Source == source && singleLabel(t, "ready-for-human") {
 			approved = true
 		}
 	}

@@ -24,6 +24,25 @@ func TestStageAdmission(t *testing.T) {
 	if deliveryAllowed(r, j, ready, []factoryJob{old}) || deliveryAllowed(r, j, ticket{State: "opened", Labels: []string{"needs-info"}}, nil) {
 		t.Fatal("hold bypassed")
 	}
+	old.Request = &eventRun{Source: activity{Issue: j.Issue}}
+	if deliveryAllowed(r, j, ready, []factoryJob{old}) {
+		t.Fatal("paused issue-command delivery bypassed")
+	}
+	old.State = "completed"
+	prior := *j.CI
+	old.CI = &prior
+	old.CI.Phase = "done"
+	old.CI.Source = strings.Repeat("d", 40)
+	j.Request.Source.MR = j.MR
+	j.Request.Source.SHA = old.CI.Source
+	human := ticket{State: "opened", Labels: []string{"ready-for-human"}}
+	if !deliveryAllowed(r, j, human, []factoryJob{old}) {
+		t.Fatal("lost authorization after repair push")
+	}
+	j.Request.Source.SHA = strings.Repeat("e", 40)
+	if deliveryAllowed(r, j, human, []factoryJob{old}) {
+		t.Fatal("foreign revision authorized")
+	}
 	j.Request.Prompt = "Leave Draft unchanged"
 	if deliveryAllowed(r, j, ready, nil) {
 		t.Fatal("limited request escalated")

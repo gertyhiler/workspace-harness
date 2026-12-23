@@ -232,7 +232,7 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		q.save(j)
 		return nil
 	}
-	if r.staged() && j.CI != nil && j.Request != nil {
+	if r.staged() && j.CI != nil && j.Request != nil && j.Request.Source.MR > 0 {
 		if !deliveryAllowed(r, j, t, q.list()) {
 			if j.checking() && j.CI.Manual && !j.CI.HandoffRetry {
 				j.CI.AssessmentOnly = true
