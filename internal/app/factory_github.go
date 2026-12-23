@@ -188,10 +188,11 @@ func (q queue) syncBoard(ctx context.Context, r route) (map[string]string, error
 }
 
 type githubPR struct {
+	BaseRefOid                                                             string
 	Number                                                                 int
 	State, HeadRefName, BaseRefName, HeadRefOid, ReviewDecision, Mergeable string
 	IsDraft, IsCrossRepository                                             bool
-	StatusCheckRollup                                                      []struct{ Status, Conclusion, State string }
+	StatusCheckRollup                                                      []struct{ Status, Conclusion, State, DetailsURL, TargetURL, Name, Context string }
 }
 
 func (p githubPR) green() bool {

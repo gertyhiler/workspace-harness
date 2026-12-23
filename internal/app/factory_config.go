@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -33,6 +34,7 @@ type policy struct {
 	Attempts int `yaml:"max_attempts"`
 }
 type scope struct {
+	CI           string   `yaml:"ci_handoff" json:",omitempty"`
 	Provider     string   `json:",omitempty"`
 	Sources      []source `json:",omitempty"`
 	Poll         string   `json:",omitempty"`
@@ -104,6 +106,9 @@ func (p *policy) apply(q policy) {
 	}
 }
 func (r *route) overlay(s scope, level string) {
+	if s.CI != "" {
+		r.CI = s.CI
+	}
 	if s.Board != nil {
 		r.Board = s.Board
 	}
@@ -280,6 +285,22 @@ func factoryRoutes(root string) ([]route, error) {
 		}
 		if r.Tracker == "jira" && r.Prefix == "" {
 			return nil, errors.New("jira requires prefix")
+		}
+		if r.CI != "" && !slices.ContainsFunc(r.Sources, func(s source) bool { return s.Provider == r.codeProvider() && slices.Contains(s.Resources, "ci") }) {
+			return nil, errors.New("ci_handoff requires a CI subscription on the code host")
+		}
+		switch r.CI {
+		case "", "owner":
+		case "review":
+			if r.codeProvider() != "github" || !r.supportsImplementation() {
+				return nil, errors.New("review CI handoff requires GitHub and read-only review")
+			}
+		case "check-release", "gated":
+			if r.codeProvider() != "gitlab" || r.Owner.ID <= 0 || r.Owner.Username == "" || r.Text["check-release"] == "" {
+				return nil, errors.New("check-release requires GitLab, owner and workflow")
+			}
+		default:
+			return nil, errors.New("unsupported ci_handoff")
 		}
 		if err := r.prepareRules(); err != nil {
 			return nil, err

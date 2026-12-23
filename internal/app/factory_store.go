@@ -13,6 +13,7 @@ import (
 )
 
 type factoryJob struct {
+	CI        *ciRun `json:",omitempty"`
 	CardHead  string `json:",omitempty"`
 	QueryRule string `json:",omitempty"`
 	selection

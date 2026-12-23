@@ -159,6 +159,9 @@ func (c *codexClient) prepare(j *factoryJob, pol policy) error {
 }
 func (c *codexClient) begin(j *factoryJob, r route, pol policy) error {
 	label := "Factory · " + r.ID + " " + j.Issue + " · " + j.Flow
+	if j.checking() {
+		label += " · " + r.checkFlow()
+	}
 	prompt := assignment(*j, r)
 	args := obj{"threadId": j.Thread, "input": []obj{{"type": "text", "text": prompt}}}
 	if pol.Effort != "" {
@@ -226,7 +229,7 @@ func assignment(j factoryJob, r route) string {
 	if j.implementation() && j.InitialBranch != "" && j.Branch == j.InitialBranch {
 		prompt += fmt.Sprintf("\nFactory created temporary branch %s. After reading the task and project branch rules, before implementation rename this branch in place with git branch -m to the project's task branch name. Keep the same linked worktree. Do not switch branches, overwrite another branch or push the temporary name. Stop on a collision.", j.Branch)
 	}
-	return prompt
+	return j.ciPrompt(r, prompt)
 }
 
 // The shared server also sends unrelated events with scalar status fields.

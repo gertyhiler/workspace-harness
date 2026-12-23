@@ -22,6 +22,7 @@ const factoryHelp = `wh factory · local pilot
   inspect KEY [--project ID]        read ticket state only
   workflows [--cwd ROOT]            list Markdown workflow names
   enqueue KEY --workflow NAME [--project ID] [--fresh] [--model ID] [--effort LEVEL] [--mr IID --sha SHA]
+  authorize-check TASK MR SOURCE_SHA TARGET_SHA    owner approval for the displayed candidate
   pause|resume|boost|cancel TASK    request scheduler action using full task key
   resume TASK --fresh               use replacement thread after manual inspection
   cleanup --dry-run|--apply          inspect or remove eligible merged checkouts
@@ -150,7 +151,7 @@ func factoryCLI(args []string) error {
 		if cmd == "plan" {
 			var plans []obj
 			for _, r := range rr {
-				plans = append(plans, obj{"id": r.ID, "workspace": r.Workspace, "policy": r.digest(), "sources": r.Sources, "trusted": r.digest() == q.get("trust:"+r.key())})
+				plans = append(plans, obj{"id": r.ID, "workspace": r.Workspace, "policy": r.digest(), "sources": r.Sources, "ci_handoff": r.CI, "trusted": r.digest() == q.get("trust:"+r.key())})
 			}
 			fmt.Println(ticketData(plans))
 			return nil
@@ -182,6 +183,16 @@ func factoryCLI(args []string) error {
 		q.set("stop", "1")
 		fmt.Println("Stop requested. Existing Codex turns remain visible in codex agents.")
 		return nil
+	case "authorize-check":
+		if len(pos) != 4 || len(opts) != 0 {
+			return errors.New(factoryHelp)
+		}
+		for _, j := range q.list() {
+			if j.Key == pos[0] && j.CI != nil && j.CI.Phase == "approval" && j.State == "waiting_input" && j.Action == "" && j.approval() == strings.Join(pos[1:], " ") {
+				return q.action(j.Key, "authorize "+j.approval())
+			}
+		}
+		return errors.New("no matching pending candidate")
 	case "pause", "resume", "cancel", "boost":
 		if len(pos) != 1 {
 			return errors.New(factoryHelp)

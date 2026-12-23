@@ -1,6 +1,6 @@
 # Run one user daemon
 
-WH 0.15.0 supports macOS launchd and Linux user systemd. Use the same user that enrolled the schedules. Keep the configuration and state directories private. The foreground command supports WH_HOME for isolated tests. Service management uses the default paths only.
+WH 0.16.0 supports macOS launchd and Linux user systemd. Use the same user that enrolled the schedules. Keep the configuration and state directories private. The foreground command supports WH_HOME for isolated tests. Service management uses the default paths only.
 
 ## Migrate registered jobs
 
