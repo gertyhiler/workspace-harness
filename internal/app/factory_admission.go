@@ -27,7 +27,7 @@ func deliveryAllowed(r route, j factoryJob, t ticket, jobs []factoryJob) bool {
 		// WAIT_CI may point at an authorized repair of the requested revision.
 		source = j.Request.Source.SHA
 	}
-	approved := singleLabel(t, "ready-for-agent") && r.eligible(t) == "delivery"
+	approved := r.gate(t, "delivery") && r.eligible(t) == "delivery"
 	for _, old := range jobs {
 		if old.Route != j.Route || old.Issue != j.Issue || !old.implementation() {
 			continue
@@ -47,7 +47,7 @@ func deliveryAllowed(r route, j factoryJob, t ticket, jobs []factoryJob) bool {
 		if old.State == "waiting_input" || old.State == "failed" {
 			return false
 		}
-		if old.MR == j.MR && old.Policy == j.Policy && old.State == "completed" && old.CI != nil && old.CI.Phase == "done" && old.CI.Source == source && singleLabel(t, "ready-for-human") {
+		if old.MR == j.MR && old.Policy == j.Policy && old.State == "completed" && old.CI != nil && old.CI.Phase == "done" && old.CI.Source == source && r.gate(t, "handoff") {
 			approved = true
 		}
 	}
@@ -84,7 +84,7 @@ func (r route) reviewReturn(j factoryJob) bool {
 		return normalized(ev.Source.Kind) == "review.submitted"
 	}
 	// A generic comment prompt must never acquire delivery permissions.
-	if normalized(ev.Source.Kind) != "comment.created" || !strings.Contains(ev.Source.Body, "Review: Changes required") || !slices.Contains(strings.Fields(ev.Source.Body), "@"+r.Owner.Username) {
+	if r.Feedback == "" || normalized(ev.Source.Kind) != "comment.created" || !strings.Contains(ev.Source.Body, r.Feedback) || !slices.Contains(strings.Fields(ev.Source.Body), "@"+r.Owner.Username) {
 		return false
 	}
 	return true

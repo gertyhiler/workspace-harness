@@ -12,16 +12,21 @@ import (
 
 // Board and field identities are trusted configuration, never supplied by an issue.
 type githubBoard struct {
-	ID, Result, Status, Active string
-	Areas                      []string
+	ID, Result, Status, Active, Partition, Format string
+	Areas                                         []string
 }
-type boardOption struct{ Name string }
 type boardItem struct {
-	ID                    string
-	IsArchived            bool
-	Area, Factory, Status boardOption
-	Result                struct{ Text string }
-	Content               struct {
+	ID          string
+	IsArchived  bool
+	Raw         obj
+	FieldValues struct {
+		PageInfo struct{ HasNextPage *bool }
+		Nodes    []struct {
+			Field      struct{ ID string }
+			Name, Text string
+		}
+	}
+	Content struct {
 		Kind                                                      string `json:"__typename"`
 		Title, Body, State, PRState, URL, HeadRefOid, BaseRefName string
 		Repository                                                struct{ NameWithOwner string }
@@ -30,14 +35,21 @@ type boardItem struct {
 
 func (r route) validBoard(areas map[string]bool) bool {
 	b := r.Board
-	if b == nil || r.Host != "github.com" || r.Target != "" && r.Target != "main" || len(b.Areas) == 0 || b.ID == "" || b.Result == "" || b.Status == "" || b.Active == "" || len(r.Rules) > 0 {
+	if b == nil || r.Host != "github.com" || b.Partition == "" || b.Format == "" || len(b.Areas) == 0 || b.ID == "" || b.Result == "" || b.Status == "" || b.Active == "" || len(r.Rules) > 0 {
 		return false
 	}
-	for _, f := range []string{"triage", "implement", "review"} {
-		if r.Text[f] == "" || f != "implement" && r.Flows[f].Sandbox != "read-only" || r.Triggers[f].Workflow != f || strings.ToLower(r.Triggers[f].Label) != f {
+	for _, tr := range r.Triggers {
+		if r.Text[tr.Workflow] == "" || tr.Workflow != "implement" && r.Flows[tr.Workflow].Sandbox != "read-only" {
 			return false
 		}
 	}
+	partitionKey := b.ID + "\x00partition:" + b.Partition
+	for k := range areas {
+		if strings.HasPrefix(k, b.ID+"\x00partition:") && k != partitionKey {
+			return false
+		}
+	}
+	areas[partitionKey] = true
 	for _, area := range b.Areas {
 		k := b.ID + "\x00" + area
 		if strings.TrimSpace(area) == "" || areas[k] {
@@ -45,31 +57,32 @@ func (r route) validBoard(areas map[string]bool) bool {
 		}
 		areas[k] = true
 	}
-	return len(r.Triggers) == 3
+	return len(r.Triggers) > 0
 }
 
 const boardQuery = `query($id:ID!){
  viewer{login} node(id:$id){...on ProjectV2{
  id public closed viewerCanUpdate owner{...on User{login}}
+ fields(first:100){pageInfo{hasNextPage} nodes{...on ProjectV2SingleSelectField{id} ...on ProjectV2Field{id}}}
  items(first:100){pageInfo{hasNextPage} nodes{
  id isArchived
- area:fieldValueByName(name:"Area"){...on ProjectV2ItemFieldSingleSelectValue{name}}
- factory:fieldValueByName(name:"Factory"){...on ProjectV2ItemFieldSingleSelectValue{name}}
- status:fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}
- result:fieldValueByName(name:"Result"){...on ProjectV2ItemFieldTextValue{text}}
+ fieldValues(first:50){pageInfo{hasNextPage} nodes{
+ ...on ProjectV2ItemFieldSingleSelectValue{name field{...on ProjectV2FieldCommon{id}}}
+ ...on ProjectV2ItemFieldTextValue{text field{...on ProjectV2FieldCommon{id}}}
+ }}
  content{__typename ...on Issue{title body state url repository{nameWithOwner}} ...on DraftIssue{title body} ...on PullRequest{title prState:state url headRefOid baseRefName repository{nameWithOwner}}}
  }}}}}`
 
 func (r route) accepts(i boardItem) bool {
 	c := i.Content
-	if i.ID == "" || i.IsArchived || i.Status.Name == "Done" || !slices.Contains(r.Board.Areas, i.Area.Name) {
+	if i.ID == "" || i.IsArchived || !slices.Contains(r.Board.Areas, fmt.Sprint(i.Raw[r.Board.Partition])) {
 		return false
 	}
 	switch c.Kind {
 	case "DraftIssue":
 		return true
 	case "Issue", "PullRequest":
-		return c.Repository.NameWithOwner == r.Repository && c.State == "OPEN" && (c.Kind != "PullRequest" || i.Factory.Name == "Review" || i.Factory.Name == "Paused")
+		return c.Repository.NameWithOwner == r.Repository && c.State == "OPEN"
 	}
 	return false
 }
@@ -81,8 +94,12 @@ func (r route) boardItems(ctx context.Context) (map[string]boardItem, map[string
 				ID                              string
 				Public, Closed, ViewerCanUpdate bool
 				Owner                           struct{ Login string }
-				Items                           struct {
-					PageInfo struct{ HasNextPage bool }
+				Fields                          struct {
+					PageInfo struct{ HasNextPage *bool }
+					Nodes    []struct{ ID string }
+				}
+				Items struct {
+					PageInfo struct{ HasNextPage *bool }
 					Nodes    []boardItem
 				}
 			}
@@ -95,30 +112,62 @@ func (r route) boardItems(ctx context.Context) (map[string]boardItem, map[string
 		return nil, nil, err
 	}
 	n := response.Data.Node
-	if n.ID != r.Board.ID || n.Public || n.Closed || !n.ViewerCanUpdate || n.Owner.Login == "" || n.Owner.Login != response.Data.Viewer.Login || !strings.HasPrefix(r.Repository, n.Owner.Login+"/") || n.Items.PageInfo.HasNextPage {
+	if n.ID != r.Board.ID || n.Public || n.Closed || !n.ViewerCanUpdate || n.Owner.Login == "" || n.Owner.Login != response.Data.Viewer.Login || !strings.HasPrefix(r.Repository, n.Owner.Login+"/") || n.Items.Nodes == nil || n.Items.PageInfo.HasNextPage == nil || *n.Items.PageInfo.HasNextPage {
 		return nil, nil, errors.New("expected private owner board with at most 100 items")
+	}
+	if n.Fields.PageInfo.HasNextPage == nil || *n.Fields.PageInfo.HasNextPage {
+		return nil, nil, errors.New("partial board schema")
+	}
+	ids := map[string]bool{}
+	for _, f := range n.Fields.Nodes {
+		ids[f.ID] = true
+	}
+	if !ids[r.Board.Partition] || !ids[r.Board.Status] || !ids[r.Board.Result] {
+		return nil, nil, errors.New("unknown board field")
+	}
+	for _, f := range r.Fields {
+		if !ids[f.Source.FieldID] {
+			return nil, nil, errors.New("unknown mapped field")
+		}
 	}
 	items := map[string]boardItem{}
 	m := map[string]string{}
 	for _, i := range n.Items.Nodes {
+		if i.Content.Kind == "" || i.ID == "" || i.FieldValues.PageInfo.HasNextPage == nil || *i.FieldValues.PageInfo.HasNextPage || i.FieldValues.Nodes == nil {
+			return nil, nil, errors.New("incomplete board fields")
+		}
+		i.Raw = obj{}
+		for _, v := range i.FieldValues.Nodes {
+			if v.Field.ID != "" {
+				i.Raw[v.Field.ID] = v.Name + v.Text
+			}
+		}
+
 		if i.Content.Kind == "PullRequest" {
 			i.Content.State = i.Content.PRState
 		}
 		if i.Content.Kind == "PullRequest" && (i.Content.HeadRefOid == "" || i.Content.BaseRefName != r.Target) {
 			continue
 		}
+		if i.IsArchived {
+			continue
+		}
 		if !r.accepts(i) {
 			continue
 		}
-		items[i.ID] = i
-		if f := r.eligible(i.ticket()); f != "" {
-			m[i.ID] = f
+		t := i.ticket()
+		if e := r.collect(m, t); e != nil {
+			return nil, nil, e
 		}
+		if i.Content.Kind == "PullRequest" && m[i.ID] != "" && m[i.ID] != "review" {
+			return nil, nil, errors.New("only independent review allowed on pull request cards")
+		}
+		items[i.ID] = i
 	}
 	return items, m, nil
 }
 func (i boardItem) ticket() ticket {
-	return ticket{Head: i.Content.HeadRefOid, Key: i.ID, State: "opened", Status: i.Status.Name, Labels: []string{i.Factory.Name}, Title: ticketData(i.Content)}
+	return ticket{Head: i.Content.HeadRefOid, Key: i.ID, State: "opened", Raw: i.Raw, Type: i.Content.Kind, Title: i.Content.Title, Body: ticketData(i.Content)}
 }
 func (r route) boardTicket(ctx context.Context, id string) (ticket, error) {
 	items, _, e := r.boardItems(ctx)
@@ -146,7 +195,7 @@ func (q queue) syncBoard(ctx context.Context, r route) (map[string]string, error
 		}
 		i, ok := items[j.Issue]
 		if !ok || m[j.Issue] != j.Flow {
-			if ok && i.Factory.Name == "Paused" && (j.State == "waiting_input" || j.State == "failed") {
+			if ok && r.gate(i.ticket(), "paused") && (j.State == "waiting_input" || j.State == "failed") {
 				q.set("board-paused:"+j.Key, "yes")
 			}
 			if j.Action == "" && (j.slot() || j.State == "queued" || j.State == "retrying" || j.State == "waiting_external") {
@@ -163,22 +212,23 @@ func (q queue) syncBoard(ctx context.Context, r route) (map[string]string, error
 			}
 			q.set("board-paused:"+j.Key, "")
 		}
-		result := j.Flow + " · " + j.State + " · " + j.Reason
+		link, evidence := "", ""
 		if j.MR > 0 {
-			result += fmt.Sprintf(" https://github.com/%s/pull/%d", r.Repository, j.MR)
+			link = fmt.Sprintf(" https://github.com/%s/pull/%d", r.Repository, j.MR)
 		}
 		if j.State == "completed" || j.State == "waiting_input" {
-			result += "\n" + j.Evidence
+			evidence = "\n" + j.Evidence
 		}
+		result := strings.NewReplacer("{workflow}", j.Flow, "{state}", j.State, "{reason}", j.Reason, "{link}", link, "{evidence}", evidence).Replace(r.Board.Format)
 		if utf8.RuneCountInString(result) > 900 {
 			result = string([]rune(result)[:897]) + "..."
 		}
-		if i.Result.Text != result {
+		if i.Raw[r.Board.Result] != result {
 			if err := r.writeBoard(ctx, i.ID, r.Board.Result, "text", result); err != nil {
 				return nil, err
 			}
 		}
-		if i.Status.Name == "Todo" && j.Flow == "implement" && j.Attempts > 0 {
+		if r.gate(i.ticket(), "activate") && j.Flow == "implement" && j.Attempts > 0 {
 			if err := r.writeBoard(ctx, i.ID, r.Board.Status, "singleSelectOptionId", r.Board.Active); err != nil {
 				return nil, err
 			}

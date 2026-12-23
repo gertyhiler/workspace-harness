@@ -107,6 +107,7 @@ func TestFactoryCandidateHandoff(t *testing.T) {
 	r := testRoute(t)
 	r.Tracker = "jira"
 	r.Prefix = "DEMO"
+	r.Branch = demoBranch()
 	r.Target = "main"
 	r.Text["deliver-to"] = "TEST only {issue} !{mr.iid} {mr.sha}"
 	r.Flows["deliver-to"] = policy{Model: "small", Effort: "low"}

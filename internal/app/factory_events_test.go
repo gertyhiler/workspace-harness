@@ -90,7 +90,7 @@ case "$4" in
 user) echo '{"id":7,"username":"owner"}';;
 */events*) cat feed;;
 */merge_requests/1) printf '{"iid":1,"state":"opened","source_project_id":1,"target_project_id":1,"sha":"%s","source_branch":"feat/issue-5-test","target_branch":"main"}' "$(git rev-parse HEAD)";;
-*/issues/5) echo '{"iid":5,"state":"opened"}';;
+*/issues/5) echo '{"iid":5,"state":"opened","labels":[]}';;
 */notes/*/award_emoji) echo "$8" >>reactions;;
 */notes/12) cat rejected;;
 */notes/13) cat fresh;;
@@ -163,6 +163,7 @@ esac`)
 
 func TestFactoryIssueBinding(t *testing.T) {
 	r := route{scope: scope{Tracker: "jira", Prefix: "DEMO"}}
+	r.Branch = demoBranch()
 	for _, v := range []struct{ branch, title, description, key, problem string }{
 		{"feat/DEMO-1", "DEMO-2", "DEMO-3", "DEMO-1", ""},
 		{"fix/session", "fix: session — DEMO-2", "DEMO-3", "DEMO-2", ""},

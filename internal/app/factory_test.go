@@ -16,18 +16,26 @@ func testRoute(t *testing.T) route {
 	root := fixture(t)
 	write(t, filepath.Join(root, ".factory/config.yaml"), `
 max_agents: 3
+branch: {template: 'issue-{key}', pattern: '(?:^|/)issue-([1-9][0-9]*)\b', sources: [branch]}
+feedback: 'Review: Changes required'
+gates:
+  delivery: '"ready-for-agent" in issue.labels && !("needs-triage" in issue.labels) && !("ready-for-human" in issue.labels)'
+  handoff: '"ready-for-human" in issue.labels && !("ready-for-agent" in issue.labels)'
+  triage: '"needs-triage" in issue.labels'
+  resolved: 'issue.labels.exists(x,x in ["ready-for-agent","ready-for-human","wontfix","needs-info"])'
+
 groups:
   services:
     tracker: gitlab
     host: example.org
     max_agents: 2
-    triggers:
-      ready: {label: ready, workflow: delivery}
-      needs: {label: triage, workflow: triage}
+    selectors:
+      ready: {where: '"ready" in issue.labels', workflow: delivery}
+      needs: {where: '"triage" in issue.labels', workflow: triage}
 projects:
   billing:
-    triggers:
-      ready: {label: go}
+    selectors:
+      ready: {where: '"go" in issue.labels && !("ready-for-human" in issue.labels)'}
       needs: {enabled: false}
 workflows:
   delivery: {}
@@ -199,7 +207,7 @@ func TestFactoryAssignment(t *testing.T) {
 	if got := assignment(j, r); got != "DEMO-2 $triage" {
 		t.Fatal(got)
 	}
-	if singleLabel(ticket{Labels: []string{"needs-triage", "ready-for-agent"}}, "ready-for-agent") {
+	if r.gate(ticket{Labels: []string{"needs-triage", "ready-for-agent"}}, "delivery") {
 		t.Fatal("ambiguous state")
 	}
 }
@@ -235,7 +243,7 @@ esac
 		t.Fatal(e)
 	}
 	defer q.Close()
-	r.Triggers["ready"] = trigger{Label: "ready-for-agent", Workflow: "delivery"}
+	r.Triggers["ready"] = trigger{When: `"ready-for-agent" in issue.labels`, Workflow: "delivery"}
 	j := factoryJob{Key: "test", Route: r.key(), Issue: "2", State: "waiting_input", Flow: "triage", Policy: r.digest(), BeforeNote: 8, DecisionTurn: "a"}
 	q.follow(context.Background(), r, &j)
 	if j.State != "waiting_input" || len(q.list()) != 1 {
@@ -322,4 +330,8 @@ func TestFactoryManualMarkdown(t *testing.T) {
 			t.Fatal("accepted symlink")
 		}
 	}
+}
+
+func demoBranch() *branchPolicy {
+	return &branchPolicy{Template: "{key}", Parent: true, Pattern: `(?i)\b(DEMO-[1-9][0-9]*)\b`, Sources: []string{"branch", "title", "description"}}
 }

@@ -20,7 +20,7 @@ func TestFactoryImplementHandoff(t *testing.T) {
 	r.Base = "main"
 	r.Text["implement"] = "Implement {issue} on {branch}"
 	r.Flows["implement"] = policy{Model: "example", Effort: "medium"}
-	r.Triggers["ready"] = trigger{Label: "ready-for-agent", Workflow: "implement"}
+	r.Triggers["ready"] = trigger{When: `"ready-for-agent" in issue.labels`, Workflow: "implement"}
 	r.Reviewer = "reviewer"
 	repo(t, r.Repo)
 	g(t, r.Repo, "remote", "add", "origin", "git@example.org:demo/web.git")
@@ -170,6 +170,7 @@ func TestFactoryRejectSwitch(t *testing.T) {
 	}
 	r.Tracker = "jira"
 	r.Prefix = "DEMO"
+	r.Branch = demoBranch()
 	j.Issue = "DEMO-6"
 	if branchName(r, j, ticket{Parent: "DEMO-2"}) != "DEMO-2" || branchName(r, j, ticket{}) != "DEMO-6" {
 		t.Fatal("Jira temporary name")

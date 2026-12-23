@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
-	"slices"
+
 	"strings"
 	"time"
 )
@@ -44,13 +44,7 @@ func (q queue) follow(ctx context.Context, r route, j *factoryJob) {
 		j.Reason = e.Error()
 		return
 	}
-	label := ""
-	for _, s := range []string{"ready-for-agent", "ready-for-human", "needs-info", "wontfix"} {
-		if singleLabel(t, s) {
-			label = s
-		}
-	}
-	if label == "" || (label == "wontfix") != (t.State == "closed") {
+	if !r.gate(t, "resolved") {
 		j.Reason = "awaiting triage outcome in GitLab"
 		return
 	}
@@ -63,22 +57,19 @@ func (q queue) follow(ctx context.Context, r route, j *factoryJob) {
 		j.Reason = "awaiting new triage comment"
 		return
 	}
-	if flow := r.eligible(t); label == "ready-for-agent" && (flow == "implement" || flow == "delivery") {
+	if flow := r.eligible(t); r.gate(t, "delivery") && (flow == "implement" || flow == "delivery") {
 		if _, e = q.enqueue(r, j.Issue, flow, true); e != nil {
 			j.Reason = e.Error()
 			return
 		}
 	}
 	j.NoteID = id
-	j.Evidence = fmt.Sprintf("GitLab #%s note %d · %s", j.Issue, id, label)
+	j.Evidence = fmt.Sprintf("GitLab #%s note %d · %s", j.Issue, id, ticketData(t.Labels))
 	j.DecisionTurn = ""
 	j.state("completed", "verified comment and label")
 }
-func singleLabel(t ticket, want string) bool {
-	for _, s := range []string{"needs-triage", "ready-for-agent", "ready-for-human", "needs-info", "wontfix"} {
-		if slices.Contains(t.Labels, s) != (s == want) {
-			return false
-		}
-	}
-	return true
+
+func (r route) handedOff(t ticket) bool {
+	tr, e := r.selectIssue(t)
+	return e == nil && tr.Workflow == "" && r.gate(t, "handoff") && !r.gate(t, "delivery")
 }

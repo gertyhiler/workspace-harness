@@ -13,14 +13,21 @@ import (
 // A branch can name a parent story. Never combine keys across sources.
 // If one source is ambiguous, a lower-priority field cannot resolve it.
 func (r route) issueFor(m mergeRequest) (string, error) {
-	if r.Tracker == "jira" {
-		re := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(r.Prefix) + `-[1-9][0-9]*\b`)
-		for _, source := range []struct{ name, text string }{{"branch", m.Source}, {"title", m.Title}, {"description", m.Description}} {
+	if b := r.Branch; b != nil {
+		re, e := regexp.Compile(b.Pattern)
+		if e != nil || re.NumSubexp() != 1 {
+			return "", reject("invalid binding configuration")
+		}
+		for _, source := range b.Sources {
+			text := map[string]string{"branch": m.Source, "title": m.Title, "description": m.Description}[source]
 			var key string
-			for _, match := range re.FindAllString(source.text, -1) {
-				id := strings.ToUpper(match)
-				if key != "" && key != id {
-					return "", reject(fmt.Sprintf("ambiguous issue binding in MR %s: %s, %s", source.name, key, id))
+			for _, match := range re.FindAllStringSubmatch(text, -1) {
+				id := match[1]
+				if r.Tracker == "jira" {
+					id = strings.ToUpper(id)
+				}
+				if id == "" || key != "" && key != id {
+					return "", reject("ambiguous issue binding in MR " + source)
 				}
 				key = id
 			}
@@ -28,8 +35,6 @@ func (r route) issueFor(m mergeRequest) (string, error) {
 				return key, nil
 			}
 		}
-	} else if match := regexp.MustCompile(`(?:^|/)issue-([1-9][0-9]*)(?:-|$)`).FindStringSubmatch(m.Source); match != nil {
-		return match[1], nil
 	}
 	return "", reject("missing issue binding")
 }

@@ -100,13 +100,19 @@ func (r route) checkout(j *factoryJob, remove, apply bool) (string, error) {
 	return path, e
 }
 func branchName(r route, j factoryJob, t ticket) string {
-	if r.Tracker == "jira" {
-		if t.Parent != "" && strings.HasPrefix(t.Parent, r.Prefix+"-") {
-			return t.Parent
-		}
-		return j.Issue
+	if r.Branch == nil {
+		return ""
 	}
-	return "issue-" + j.Issue
+	key := j.Issue
+	if r.Branch.Parent && t.Parent != "" && strings.HasPrefix(t.Parent, r.Prefix+"-") {
+		key = t.Parent
+	}
+	name := strings.ReplaceAll(r.Branch.Template, "{key}", key)
+	id, e := r.issueFor(mergeRequest{Source: name})
+	if e != nil || id != key || strings.HasPrefix(name, "-") || name == r.Target {
+		return ""
+	}
+	return name
 }
 
 // Accept one in-place rename, never a checkout of a different branch.

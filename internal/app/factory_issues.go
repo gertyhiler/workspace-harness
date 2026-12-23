@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/url"
+
 	"slices"
 	"strconv"
 )
@@ -12,6 +12,7 @@ import (
 type githubIssue struct {
 	Number             int
 	State, Title, Body string
+	Assignees          []struct{ Login string }
 	User               struct{ ID int }
 	Labels             []struct{ Name string }
 	PR                 json.RawMessage `json:"pull_request"`
@@ -55,8 +56,8 @@ func (r route) trustedLabel(events []githubEvent, label string) bool {
 }
 func (r route) githubTicket(ctx context.Context, x githubIssue) (ticket, error) {
 	t := ticket{Key: strconv.Itoa(x.Number), IID: x.Number, Title: x.Title, State: "closed"}
-	if x.Number < 1 || x.State != "open" || x.PR != nil {
-		return t, nil
+	if x.Number < 1 || x.PR != nil || x.Labels == nil || x.User.ID <= 0 {
+		return ticket{}, errors.New("incomplete GitHub issue")
 	}
 	if x.User.ID != r.Owner.ID || len(x.Body) > 12000 {
 		t.State = "ineligible"
@@ -65,8 +66,23 @@ func (r route) githubTicket(ctx context.Context, x githubIssue) (ticket, error) 
 	for _, l := range x.Labels {
 		t.Labels = append(t.Labels, l.Name)
 	}
-	t.State = "opened"
-	if r.eligible(t) == "" {
+	if x.State == "open" {
+		t.State = "opened"
+	} else if x.State != "closed" {
+		return ticket{}, errors.New("missing issue state")
+	}
+	for _, p := range x.Assignees {
+		t.People = append(t.People, p.Login)
+	}
+	if len(t.People) > 0 {
+		t.Assignee = t.People[0]
+	}
+	t.Status = t.State
+	tr, e := r.selectIssue(t)
+	if e != nil {
+		return ticket{}, e
+	}
+	if tr.Workflow == "" {
 		t.State = "ineligible"
 		return t, nil
 	}
@@ -74,39 +90,48 @@ func (r route) githubTicket(ctx context.Context, x githubIssue) (ticket, error) 
 	if err := r.githubRead(ctx, "/issues/"+t.Key+"/events?per_page=100", &events); err != nil {
 		return ticket{}, err
 	}
-	t.Status = x.Title + "\n" + x.Body
-	allowed := false
-	for _, tr := range r.Triggers {
-		if slices.Contains(t.Labels, tr.Label) && tr.Workflow == r.eligible(t) && r.trustedLabel(events, tr.Label) {
-			allowed = true
-		}
+	if events == nil || len(events) >= 100 {
+		return ticket{}, errors.New("incomplete label history")
 	}
+	t.Body = x.Title + "\n" + x.Body
+	allowed := slices.Contains(t.Labels, tr.Label) && r.trustedLabel(events, tr.Label)
 	if !allowed {
-		t.Status = ""
+		t.Body = ""
 		t.State = "ineligible"
 	}
 	return t, nil
 }
 
 func (r route) githubScan(ctx context.Context) (map[string]string, error) {
-	m := map[string]string{}
-	for _, tr := range r.Triggers {
+	m := r.issueSnapshot()
+	seen := map[int]bool{}
+	for page := 1; page <= 50; page++ {
 		var issues []githubIssue
-		if err := r.githubRead(ctx, "/issues?state=open&per_page=100&labels="+url.QueryEscape(tr.Label), &issues); err != nil {
-			return nil, err
+		if e := r.githubRead(ctx, "/issues?state=all&sort=updated&direction=asc&per_page=100&page="+strconv.Itoa(page)+r.deltaParam("since"), &issues); e != nil {
+			return nil, e
 		}
-		if len(issues) >= 100 {
-			return nil, errors.New("incomplete issue listing")
+		if issues == nil {
+			return nil, errors.New("missing GitHub issues")
 		}
 		for _, x := range issues {
-			t, err := r.githubTicket(ctx, x)
-			if err != nil {
-				return nil, err
+			if x.Number < 1 || seen[x.Number] {
+				return nil, errors.New("unstable GitHub listing")
 			}
-			if f := r.eligible(t); f != "" {
-				m[t.Key] = f
+			seen[x.Number] = true
+			if x.PR != nil {
+				continue
+			}
+			t, e := r.githubTicket(ctx, x)
+			if e != nil {
+				return nil, e
+			}
+			if e = r.collect(m, t); e != nil {
+				return nil, e
 			}
 		}
+		if len(issues) < 100 {
+			return m, nil
+		}
 	}
-	return m, nil
+	return nil, errors.New("incomplete issue listing")
 }

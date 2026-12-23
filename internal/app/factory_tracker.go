@@ -19,7 +19,11 @@ import (
 
 type ticket struct {
 	Head                                    string
-	QAReady, Assigned, QAComment            bool
+	Body                                    string
+	Assignee                                string `json:"-"`
+	People, Comments                        []string
+	Raw                                     obj
+	Assignees                               []struct{ Username string }
 	IID                                     int
 	Key, Title, State, Status, Parent, Type string
 	Labels                                  []string
@@ -117,7 +121,7 @@ func jiraGetTicket(ctx context.Context, r route, id string) (t ticket, e error) 
 	if !regexp.MustCompile("^" + regexp.QuoteMeta(r.Prefix) + `-[1-9][0-9]*$`).MatchString(id) {
 		return t, errors.New("invalid Jira key")
 	}
-	t, e = jiraGet(ctx, id)
+	t, e = r.jiraGet(ctx, id)
 	if e == nil && t.Key != id {
 		e = errors.New("unexpected Jira key")
 	}
@@ -128,43 +132,11 @@ func glGetTicket(ctx context.Context, r route, id string) (t ticket, e error) {
 		return t, errors.New("expected issue number")
 	}
 	e = r.api(ctx, "/issues/"+id, &t)
-	if e == nil && strconv.Itoa(t.IID) != id {
+	t.normalizeGL()
+	if e == nil && (strconv.Itoa(t.IID) != id || t.State == "" || t.Labels == nil) {
 		e = errors.New("unexpected issue identity")
 	}
 	return
-}
-func (r route) eligible(t ticket) string {
-	if t.State != "opened" {
-		return ""
-	}
-	flow := ""
-	for _, tr := range r.Triggers {
-		if slices.Contains(t.Labels, tr.Label) {
-			if tr.When != "" {
-				kind := "label.added"
-				field := "labels"
-				if r.Board != nil {
-					kind = "field.changed"
-					field = "Factory"
-				}
-				ok, err := r.evaluate(eventRule{When: tr.When}, activity{Provider: r.Tracker, Label: tr.Label, Status: t.Status, Field: field, Issue: t.Key}, "issue", t.Key, kind)
-				if err != nil {
-					return ""
-				}
-				if !ok {
-					continue
-				}
-			}
-			if flow != "" {
-				return ""
-			}
-			flow = tr.Workflow
-		}
-	}
-	if slices.Contains(t.Labels, "ready-for-human") || slices.Contains(t.Labels, "wontfix") || slices.Contains(t.Labels, "needs-info") {
-		return ""
-	}
-	return flow
 }
 func (r route) scan(ctx context.Context) (map[string]string, error) {
 	if e := r.checkOrigin(); e != nil {
@@ -172,7 +144,7 @@ func (r route) scan(ctx context.Context) (map[string]string, error) {
 	}
 	p := providers[r.Tracker]
 	if p.scan == nil {
-		return nil, errors.New("provider has no label selector")
+		return nil, errors.New("provider has no issue selector")
 	}
 	return p.scan(ctx, r)
 }
@@ -184,25 +156,35 @@ func ghScan(ctx context.Context, r route) (map[string]string, error) {
 	return m, err
 }
 func glScan(ctx context.Context, r route) (map[string]string, error) {
-	m := map[string]string{}
-	for _, tr := range r.Triggers {
-		for page := 1; ; page++ {
-			var ts []ticket
-			if page > 50 {
-				return nil, errors.New("pagination limit")
+	m := r.issueSnapshot()
+	seen := map[int]bool{}
+	for page := 1; ; page++ {
+		var ts []ticket
+		if page > 50 {
+			return nil, errors.New("pagination limit")
+		}
+		path := "/issues?scope=all&state=all&order_by=updated_at&sort=asc&per_page=100&page=" + strconv.Itoa(page) + r.deltaParam("updated_after")
+		if e := r.api(ctx, path, &ts); e != nil {
+			return nil, e
+		}
+		if ts == nil {
+			return nil, errors.New("missing issues")
+		}
+		for _, t := range ts {
+			if seen[t.IID] {
+				return nil, errors.New("unstable issue listing")
 			}
-			path := "/issues?scope=all&state=opened&per_page=100&page=" + strconv.Itoa(page) + "&labels=" + url.QueryEscape(tr.Label)
-			if e := r.api(ctx, path, &ts); e != nil {
+			seen[t.IID] = true
+			t.normalizeGL()
+			if t.IID <= 0 || t.State == "" || t.Labels == nil {
+				return nil, errors.New("incomplete GitLab issue")
+			}
+			if e := r.collect(m, t); e != nil {
 				return nil, e
 			}
-			for _, t := range ts {
-				if f := r.eligible(t); f != "" {
-					m[strconv.Itoa(t.IID)] = f
-				}
-			}
-			if len(ts) < 100 {
-				break
-			}
+		}
+		if len(ts) < 100 {
+			break
 		}
 	}
 	return m, nil
@@ -272,4 +254,28 @@ func (r route) checkMR(j factoryJob, m mergeRequest) error {
 		}
 	}
 	return nil
+}
+
+func (t *ticket) normalizeGL() {
+	t.Key = strconv.Itoa(t.IID)
+	t.Status = t.State
+	for _, a := range t.Assignees {
+		t.People = append(t.People, a.Username)
+	}
+	if len(t.People) > 0 {
+		t.Assignee = t.People[0]
+	}
+}
+
+func (r route) issueSnapshot() map[string]string {
+	if r.previous != nil {
+		return r.previous
+	}
+	return map[string]string{}
+}
+func (r route) deltaParam(name string) string {
+	if r.since.IsZero() {
+		return ""
+	}
+	return "&" + name + "=" + url.QueryEscape(r.since.UTC().Format(time.RFC3339))
 }

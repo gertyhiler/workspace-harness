@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 
 // The Jira connection is local to this machine. The workspace cannot
 // select an executable, supply arguments or access credentials.
-type jiraConnection struct{ Root, QAStatus string }
+type jiraConnection struct{ Root string }
 
 var jiraFailure = errors.New("Jira MCP read failed; check the local connector")
 
@@ -107,9 +108,11 @@ func decodeJira(result json.RawMessage, dst any) error {
 }
 
 type jiraIssue struct {
+	Raw    obj
 	Key    string
 	Fields struct {
 		Summary string
+		Labels  []string
 		Status  struct {
 			Name           string
 			StatusCategory struct{ Key string }
@@ -117,127 +120,137 @@ type jiraIssue struct {
 		IssueType  struct{ Name string }
 		Parent     struct{ Key string }
 		Resolution any
-		Assignee   *struct{ Name string }
-		Comment    struct{ Comments []struct{ Body any } }
+		Assignee   *struct{ Name, AccountID string }
+		Comment    struct {
+			Total    *int
+			Comments []struct{ Body any }
+		}
 	}
 }
 
-func jiraGet(ctx context.Context, id string) (ticket, error) {
-	var x jiraIssue
-	cfg, e := jiraCall(ctx, "jira_get_issue", obj{"issueKey": id, "fields": []string{"summary", "status", "issuetype", "parent", "resolution", "assignee", "comment"}}, &x)
-	f := x.Fields
-	if e != nil {
-		return ticket{}, e
+func (x *jiraIssue) UnmarshalJSON(b []byte) error {
+	type plain jiraIssue
+	var raw struct{ Fields obj }
+	if json.Unmarshal(b, (*plain)(x)) != nil || json.Unmarshal(b, &raw) != nil {
+		return jiraFailure
 	}
-	if x.Key != id || f.Status.Name == "" || f.Status.StatusCategory.Key == "" {
+	x.Raw = raw.Fields
+	return nil
+}
+func (r route) jiraFields() []string {
+	names := []string{"summary", "status", "issuetype", "parent", "resolution", "assignee", "labels"}
+	if r.needsComments() {
+		names = append(names, "comment")
+	}
+	for _, f := range r.Fields {
+		if f.Source.FieldID != "" {
+			names = append(names, f.Source.FieldID)
+		}
+	}
+	return names
+}
+func (r route) jiraTicket(x jiraIssue) (ticket, error) {
+	f := x.Fields
+	if !regexp.MustCompile("^"+regexp.QuoteMeta(r.Prefix)+"-[1-9][0-9]*$").MatchString(x.Key) || f.Status.Name == "" || f.Status.StatusCategory.Key == "" || f.Labels == nil {
 		return ticket{}, jiraFailure
 	}
-	t := ticket{Key: id, Title: f.Summary, State: "opened", Status: f.Status.Name, Type: f.IssueType.Name, Parent: f.Parent.Key, Assigned: f.Assignee != nil, QAReady: f.Status.Name == cfg.QAStatus}
+	t := ticket{Key: x.Key, Title: f.Summary, State: "opened", Status: f.Status.Name, Type: f.IssueType.Name, Parent: f.Parent.Key, Labels: f.Labels, Raw: x.Raw}
+	if _, ok := x.Raw["assignee"]; !ok {
+		return ticket{}, jiraFailure
+	}
 	if f.Resolution != nil || f.Status.StatusCategory.Key == "done" {
 		t.State = "closed"
 	}
-	if t.Assigned && f.Assignee.Name != "" {
+	if f.Assignee != nil {
+		t.Assignee = f.Assignee.Name
+		if t.Assignee == "" {
+			t.Assignee = f.Assignee.AccountID
+		}
+		if t.Assignee == "" {
+			return ticket{}, jiraFailure
+		}
+		t.People = []string{t.Assignee}
+	}
+	if r.needsComments() {
+		if f.Comment.Total == nil || *f.Comment.Total != len(f.Comment.Comments) {
+			return ticket{}, jiraFailure
+		}
 		for _, c := range f.Comment.Comments {
-			if b, ok := c.Body.(string); ok && regexp.MustCompile(`deliver-to (test|dev)`).MatchString(b) && strings.Contains(b, "[~"+f.Assignee.Name+"]") {
-				t.QAComment = true
+			body, ok := c.Body.(string)
+			if !ok {
+				return ticket{}, jiraFailure
 			}
+			t.Comments = append(t.Comments, body)
 		}
 	}
 	return t, nil
 }
-func jiraSearch(ctx context.Context, jql string) ([]ticket, error) {
-	var out []ticket
-	for len(out) < 1000 {
+func (r route) jiraGet(ctx context.Context, id string) (ticket, error) {
+	var x jiraIssue
+	if _, e := jiraCall(ctx, "jira_get_issue", obj{"issueKey": id, "fields": r.jiraFields()}, &x); e != nil {
+		return ticket{}, e
+	}
+	return r.jiraTicket(x)
+}
+func jiraScan(ctx context.Context, r route) (map[string]string, error) {
+	if !regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]*$").MatchString(r.Prefix) {
+		return nil, jiraFailure
+	}
+	query := "project = " + r.Prefix
+	if !r.since.IsZero() {
+		query += fmt.Sprintf(" AND updated >= \"-%dm\"", int(time.Since(r.since).Minutes())+2)
+	}
+	query += " ORDER BY key ASC"
+	m := r.issueSnapshot()
+	seen := map[string]bool{}
+	total := -1
+	for start := 0; start < 10000; {
 		var page struct {
-			Total  *int
-			Issues []jiraIssue
+			Total, StartAt *int
+			Issues         []jiraIssue
 		}
-		_, e := jiraCall(ctx, "jira_search_issues", obj{"jql": jql, "startAt": len(out), "maxResults": 50, "fields": []string{"status"}}, &page)
+		_, e := jiraCall(ctx, "jira_search_issues", obj{"jql": query, "startAt": start, "maxResults": 50, "fields": r.jiraFields()}, &page)
 		if e != nil {
 			return nil, e
 		}
-		if page.Total == nil || *page.Total > 1000 {
+		if page.Total == nil || page.Issues == nil || *page.Total > 10000 || total >= 0 && total != *page.Total || page.StartAt != nil && *page.StartAt != start {
 			return nil, jiraFailure
 		}
+		total = *page.Total
 		for _, x := range page.Issues {
-			out = append(out, ticket{Key: x.Key, Status: x.Fields.Status.Name})
+			if seen[x.Key] {
+				return nil, jiraFailure
+			}
+			seen[x.Key] = true
+			t, e := r.jiraTicket(x)
+			if e != nil {
+				return nil, e
+			}
+			if e = r.collect(m, t); e != nil {
+				return nil, e
+			}
 		}
-		if len(out) == *page.Total {
-			return out, nil
+		start += len(page.Issues)
+		if start == total {
+			return m, nil
 		}
-		if len(page.Issues) == 0 {
+		if len(page.Issues) == 0 || start > total {
 			return nil, jiraFailure
 		}
 	}
 	return nil, jiraFailure
 }
 
-type querySearch func(context.Context, string) ([]ticket, error)
-
-func (r route) queryMatches(ctx context.Context, search querySearch) (map[string]string, error) {
-	matches := map[string]string{}
-	for name, rule := range r.Rules {
-		if rule.JQL == "" {
-			continue
-		}
-		items, e := search(ctx, rule.JQL)
-		if e != nil {
-			return nil, e
-		}
-		for _, t := range items {
-			if !strings.HasPrefix(t.Key, r.Prefix+"-") {
-				continue
-			}
-			ok, e := r.matches(rule, activity{Kind: "jira.entered", Provider: "jira", Issue: t.Key, Status: t.Status})
-			if e != nil {
-				return nil, e
-			}
-			if !ok {
-				continue
-			}
-			if prior := matches[t.Key]; prior != "" && prior != name {
-				return nil, errors.New("ambiguous Jira issue selection")
-			}
-			matches[t.Key] = name
+func (r route) needsComments() bool {
+	for _, expr := range r.Gates {
+		if strings.Contains(expr, "comments") {
+			return true
 		}
 	}
-	return matches, nil
-}
-func (r route) stillSelected(ctx context.Context, j factoryJob, search querySearch) (bool, error) {
-	matches, e := r.queryMatches(ctx, search)
-	return e == nil && j.QueryRule != "" && matches[j.Issue] == j.QueryRule && r.Rules[j.QueryRule].Action.Workflow == j.Flow, e
-}
-func (q queue) syncQueries(ctx context.Context, r route, mode string, search querySearch) error {
-	matches, e := r.queryMatches(ctx, search)
-	if e != nil {
-		return e
-	}
-	before := map[string]map[string]bool{}
-	after := map[string]map[string]bool{}
-	prefix := "query:" + r.key() + ":"
-	for name, v := range r.Rules {
-		if v.JQL == "" {
-			continue
-		}
-		last := map[string]bool{}
-		if mode == "poll" && (json.Unmarshal([]byte(q.get(prefix+name)), &last) != nil || last == nil) {
-			return errors.New("missing JQL baseline")
-		}
-		before[name] = last
-		after[name] = map[string]bool{}
-	}
-	for id, name := range matches {
-		after[name][id] = true
-		if mode == "poll" && !before[name][id] {
-			if _, e = q.enqueueFrom(r, id, r.Rules[name].Action.Workflow, false, selection{}, name); e != nil {
-				return e
-			}
+	for _, tr := range r.Triggers {
+		if strings.Contains(tr.When, "comments") {
+			return true
 		}
 	}
-	if mode != "preview" {
-		for name, items := range after {
-			q.set(prefix+name, ticketData(items))
-		}
-	}
-	return nil
+	return false
 }

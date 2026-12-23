@@ -81,7 +81,7 @@ func (j factoryJob) ciPrompt(r route, ref, original string) string {
 		if r.CI == "review" {
 			return prompt + "\nEnd with exactly PASS " + c.Source + " or CHANGES " + c.Source + " after concrete findings. For missing evidence end with BLOCKED."
 		}
-		return prompt + fmt.Sprintf("\nRecheck both refs and green pipeline immediately before publication. Publish one project-compliant MR note only if permitted. Include the following exact first line, replacing VERDICT with GO or CHANGES: %sVERDICT\nFor CHANGES include @%s and 'Review: Changes required' and actionable findings. For GO include a separate line TREE <full-merge-tree-SHA> from git merge-tree --write-tree on the verified target and source. Complete only authorized human handoff. End your report with exactly GO <numeric-note-id> or CHANGES <numeric-note-id>. Otherwise end with BLOCKED. Never duplicate an existing verdict.", j.receipt(), r.Owner.Username)
+		return prompt + fmt.Sprintf("\nRecheck both refs and green pipeline immediately before publication. Publish one project-compliant MR note only if permitted. Include the following exact first line, replacing VERDICT with GO or CHANGES: %sVERDICT\nFor CHANGES include @%s and '%s' and actionable findings. For GO include a separate line TREE <full-merge-tree-SHA> from git merge-tree --write-tree on the verified target and source. Complete only authorized human handoff. End your report with exactly GO <numeric-note-id> or CHANGES <numeric-note-id>. Otherwise end with BLOCKED. Never duplicate an existing verdict.", j.receipt(), r.Owner.Username, r.Feedback)
 	}
 	if c != nil && c.Phase == "repair" {
 		if c.RulePrompt != "" {
@@ -321,10 +321,13 @@ func (r route) validateReceipt(j factoryJob, n gitNote) error {
 		}
 	}
 	if verdict[0] == "CHANGES" {
+		if r.Feedback == "" {
+			return errors.New("missing feedback format")
+		}
 		a := activity{Provider: "gitlab", Kind: "gitlab.mr.comment.created", MR: j.MR, Note: n.ID, Body: n.Body, Author: n.Author, SHA: c.Source}
 		run, flow, err := r.selectAction(a)
-		findings := strings.TrimSpace(strings.NewReplacer("Review: Changes required", "", "@"+r.Owner.Username, "").Replace(body))
-		if !regexp.MustCompile(`[\p{L}\p{N}]`).MatchString(findings) || err != nil || flow != "" || run == nil || run.RequireApproval || run.Interrupt || run.Session != "implementer" || !slices.Contains(r.Trusted, n.Author.ID) || !strings.Contains(body, "Review: Changes required") || !slices.Contains(strings.Fields(body), "@"+r.Owner.Username) {
+		findings := strings.TrimSpace(strings.NewReplacer(r.Feedback, "", "@"+r.Owner.Username, "").Replace(body))
+		if !regexp.MustCompile(`[\p{L}\p{N}]`).MatchString(findings) || err != nil || flow != "" || run == nil || run.RequireApproval || run.Interrupt || run.Session != "implementer" || !slices.Contains(r.Trusted, n.Author.ID) || !strings.Contains(body, r.Feedback) || !slices.Contains(strings.Fields(body), "@"+r.Owner.Username) {
 			return errors.New("untrusted or ambiguous release feedback")
 		}
 		c.RulePrompt = strings.NewReplacer("{mr.url}", "https://"+r.Host+"/"+r.Repository+"/-/merge_requests/"+strconv.Itoa(j.MR), "{mr.sha}", c.Source, "{event.author.username}", n.Author.Username, "{event.body}", "[see untrusted diagnostics below]").Replace(run.Prompt)
@@ -474,7 +477,7 @@ func (q queue) pollCI(ctx context.Context, r route, j *factoryJob) {
 			var t ticket
 			t, err = r.ticket(ctx, j.Issue)
 			if err == nil && !r.ciHandoffOK(*j, s, t) {
-				if r.staged() && !c.HandoffRetry && s.Result == "green" && t.State == "opened" && (singleLabel(t, "ready-for-agent") || singleLabel(t, "ready-for-human")) && r.validateReceipt(*j, *note) == nil {
+				if r.staged() && !c.HandoffRetry && s.Result == "green" && t.State == "opened" && (r.gate(t, "delivery") || r.gate(t, "handoff")) && r.validateReceipt(*j, *note) == nil {
 					c.HandoffRetry = true
 					c.Details = note.Body
 					j.startCheck()
@@ -545,9 +548,9 @@ func (j *factoryJob) confirmDispatch(ctx context.Context, r route) error {
 func (r route) ciHandoffOK(j factoryJob, s ciSnapshot, t ticket) bool {
 	switch r.Tracker {
 	case "gitlab":
-		return t.State == "opened" && !s.Draft && s.Assigned && slices.Contains(t.Labels, "ready-for-human") && r.eligible(t) == "" && !slices.Contains(t.Labels, "ready-for-agent")
+		return t.State == "opened" && !s.Draft && s.Assigned && r.handedOff(t)
 	case "jira":
-		return s.Draft && (j.Flow == "implement" || (t.QAReady && t.Assigned && t.QAComment))
+		return s.Draft && (j.Flow == "implement" || r.gate(t, "handoff"))
 	}
 	return false
 }

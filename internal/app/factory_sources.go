@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -38,7 +39,7 @@ func init() {
 	providers = map[string]sourceProvider{
 		"github":  {[]string{"projects", "issues", "changes", "ci"}, ghGetTicket, ghScan, func(ctx context.Context, r route, n int) (mergeRequest, error) { return r.githubChange(ctx, n) }, githubSync},
 		"gitlab":  {[]string{"issues", "changes", "ci"}, glGetTicket, glScan, glChange, gitlabSync},
-		"jira":    {[]string{"issues"}, jiraGetTicket, nil, nil, jiraSync},
+		"jira":    {[]string{"issues"}, jiraGetTicket, jiraScan, nil, jiraSync},
 		"fixture": {[]string{"issues"}, fixtureGetTicket, nil, nil, func(context.Context, queue, route, source, string) error { return nil }},
 	}
 
@@ -171,6 +172,19 @@ func syncSelectors(ctx context.Context, q queue, r route, mode string) error {
 	if len(r.Triggers) == 0 {
 		return nil
 	}
+	cursor := "selector-time:" + r.key()
+	now := time.Now().UTC()
+	// Reconcile deletions with a complete snapshot at least hourly.
+	if mode == "poll" && r.Board == nil {
+		prev, e := time.Parse(time.RFC3339, q.get(cursor))
+		full, _ := time.Parse(time.RFC3339, q.get("full:"+cursor))
+		if e == nil && !prev.After(now) && now.Sub(full) >= 0 && now.Sub(full) < time.Hour {
+			if e := json.Unmarshal([]byte(q.get("seen:"+r.key())), &r.previous); e != nil || r.previous == nil {
+				return errors.New("invalid baseline")
+			}
+			r.since = prev.Add(-2 * time.Minute)
+		}
+	}
 	var m map[string]string
 	var err error
 	if mode == "poll" && r.Board != nil {
@@ -181,7 +195,16 @@ func syncSelectors(ctx context.Context, q queue, r route, mode string) error {
 	if err != nil {
 		return err
 	}
-	return q.observe(r, m, mode)
+	if err = q.observe(r, m, mode); err != nil {
+		return err
+	}
+	if mode != "preview" {
+		q.set(cursor, now.Format(time.RFC3339))
+		if r.since.IsZero() {
+			q.set("full:"+cursor, now.Format(time.RFC3339))
+		}
+	}
+	return nil
 }
 func githubSync(ctx context.Context, q queue, r route, s source, mode string) error {
 	if r.Tracker == "github" {
@@ -207,17 +230,11 @@ func gitlabSync(ctx context.Context, q queue, r route, s source, mode string) er
 	return errors.Join(err, q.candidates(ctx, r, s, mode))
 }
 func jiraSync(ctx context.Context, q queue, r route, s source, mode string) error {
-	return q.syncQueries(ctx, r, mode, jiraSearch)
+	return syncSelectors(ctx, q, r, mode)
 }
 func (r route) hasFeed() bool {
-	for _, v := range r.Rules {
-		if v.JQL == "" {
-			return true
-		}
-	}
-	return false
+	return len(r.Rules) > 0
 }
-
 func (r route) acceptsEvent(a activity) bool {
 	resource := "issues"
 	if a.MR > 0 {

@@ -319,7 +319,7 @@ func (q queue) consume(ctx context.Context, r route, a activity, preview bool) e
 		if err != nil {
 			return err
 		}
-		if t.State != "opened" || flow == "triage" && !singleLabel(t, "needs-triage") {
+		if t.State != "opened" || flow == "triage" && !r.gate(t, "triage") {
 			return reject("issue unavailable for workflow")
 		}
 		j.Key = r.Workspace + "/" + r.ID + "/" + a.Issue + "/" + flow

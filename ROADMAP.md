@@ -25,9 +25,9 @@ Milestones describe capability gates, not release dates. Each row includes all e
 
 Target GitHub Releases for versioned archives and checksums, then Homebrew and WinGet. Reserve neither a package name nor a command globally until checking collisions. Publish English source and reference docs with a Russian onboarding path. Use SemVer for the CLI and separately version persisted schemas and machine output. During 0.x publish breaking-change notes and migration fixtures.
 
-## Factory · 0.15–0.17
+## Factory · 0.15–0.18
 
-Factory ships with WH on macOS and Linux. Version 0.16 added CI handoff and 0.17 adds staged GitLab review. The [Factory specification](docs/spec/factory.md) defines an opt-in module for the existing CLI. Test five approved issues through verified handoff, including recovery and operator interaction. The [event contract](docs/adr/0009.md) separates adapter support from full operator acceptance.
+Factory ships with WH on macOS and Linux. Version 0.16 added CI handoff and 0.17 added staged GitLab review. Version 0.18 unifies issue selection under CEL. The [Factory specification](docs/spec/factory.md) defines an opt-in module for the existing CLI. Test five approved issues through verified handoff, including recovery and operator interaction. The [event contract](docs/adr/0009.md) separates adapter support from full operator acceptance.
 
 ## Deferred experiments
 
