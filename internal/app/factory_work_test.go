@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -155,6 +156,14 @@ func TestWorkNoUnownedRemoval(t *testing.T) {
 	}
 }
 func TestWorkIntake(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		for _, args := range [][]string{{"intake", "status"}, {"work", "render"}} {
+			if err := factoryCLI(args); err == nil || err.Error() != "Factory pilot supports macOS and Linux" {
+				t.Fatalf("unexpected platform response for %v: %v", args, err)
+			}
+		}
+		return
+	}
 	root := fixture(t)
 	must(factoryCLI([]string{"intake", "off", "--cwd", root}))
 	q, e := openQueue()

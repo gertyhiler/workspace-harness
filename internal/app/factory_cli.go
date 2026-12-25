@@ -74,15 +74,15 @@ func factoryCLI(args []string) error {
 		return nil
 	}
 	cmd := args[0]
-	if cmd == "work" {
-		return workCLI(args[1:])
-	}
 	if cmd == "version" {
 		fmt.Println(pilotVersion)
 		return nil
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return errors.New("Factory pilot supports macOS and Linux")
+	}
+	if cmd == "work" {
+		return workCLI(args[1:])
 	}
 	opts := map[string]string{}
 	var pos []string
