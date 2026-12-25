@@ -1,9 +1,11 @@
-# CLI · 0.19.0
+# CLI · 0.20.0
 
 See [operator guide](../workflows/operator.md) for setup, profile trust and rollback. Resolve from the current working directory unless `--cwd PATH` is supplied. Human output defaults to compact Markdown. Queries support `--json`. Never require an LLM.
 
 | First gate | Command | Effect |
 |---|---|---|
+| 0.20 | `wh factory work` | [Track assignments and managed sessions](../workflows/factory.md#local-work-and-acceptance) in local state on macOS and Linux. |
+| 0.20 | `wh factory intake on`, `off` or `status` | [Control future source polls](../workflows/factory.md#switching-automatic-intake) for one workspace on this host. |
 | 0.13 | `wh worktree enroll [--apply]` | Review or pin local repository identities. Resets checkpoint opt-ins. |
 | 0.13 | `wh worktree sweep [--apply]`, `wh worktree report` | Inspect locally, apply bounded cleanup or retrieve the last saved JSON report. |
 | 0.13 | `wh worktree watch` or `unwatch [--apply]` | Install or remove a receipt-checked scheduler per workspace. |

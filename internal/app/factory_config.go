@@ -26,13 +26,14 @@ type trigger struct {
 	Enabled  *bool
 }
 type policy struct {
-	Model    string
-	Effort   string `yaml:"reasoning_effort"`
-	Sandbox  string
-	Approval string
-	Minutes  int `yaml:"max_minutes"`
-	Tokens   int `yaml:"max_tokens"`
-	Attempts int `yaml:"max_attempts"`
+	FullReviews int `yaml:"max_full_reviews" json:",omitempty"`
+	Model       string
+	Effort      string `yaml:"reasoning_effort"`
+	Sandbox     string
+	Approval    string
+	Minutes     int `yaml:"max_minutes"`
+	Tokens      int `yaml:"max_tokens"`
+	Attempts    int `yaml:"max_attempts"`
 }
 type scope struct {
 	issuePolicy  `yaml:",inline"`
@@ -113,6 +114,9 @@ func (p *policy) apply(q policy) {
 	}
 	if q.Tokens != 0 {
 		p.Tokens = q.Tokens
+	}
+	if q.FullReviews != 0 {
+		p.FullReviews = q.FullReviews
 	}
 	if q.Attempts != 0 {
 		p.Attempts = q.Attempts
@@ -348,7 +352,7 @@ func (r route) loadWorkflow(name string, over policy, manual bool) (policy, stri
 	if pol.Minutes == 0 {
 		pol.Minutes = 180
 	}
-	if pol.Minutes < 0 || pol.Tokens < 0 || pol.Attempts < 0 || r.RetainHours < 0 {
+	if pol.FullReviews < 0 || pol.Minutes < 0 || pol.Tokens < 0 || pol.Attempts < 0 || r.RetainHours < 0 {
 		return policy{}, "", errors.New("negative limit")
 	}
 	if pol.Sandbox != "" && pol.Sandbox != "read-only" && pol.Sandbox != "workspace-write" {

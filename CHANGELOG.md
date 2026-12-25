@@ -2,6 +2,12 @@
 
 User-facing changes for published Early Access releases. See [GitHub Releases](https://github.com/gertyhiler/workspace-harness/releases) for archives, checksums and full release notes.
 
+## [0.20.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.20.0) · 2026-12-25
+
+- Track decisions, proofs, managed sessions and observed usage in a private Markdown workpad. Recheck linked jobs without dispatching work.
+- Pause future automatic polls per workspace with `wh factory intake off`. Jobs already accepted can still run. Configure an optional full-review limit across linked workflows.
+- [Upgrade from 0.19](docs/workflows/factory.md#upgrade-from-019). Opening the queue adds local tables. Review adapter changes before reinstalling hooks. Live client coverage and human acceptance remain separate checks.
+
 ## [0.19.0](https://github.com/gertyhiler/workspace-harness/releases/tag/v0.19.0) · 2026-12-23
 
 - Breaking Factory change. Configure workflow capabilities and CEL transitions in private YAML. Drain 0.18 before [migration](docs/workflows/factory.md#process-migration). The former CI modes and reconciliation commands have been removed.

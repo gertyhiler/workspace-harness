@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -198,6 +199,7 @@ func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir 
 	for _, r := range rs {
 		last[r.Root], _ = strconv.ParseInt(q.get("last:"+r.Root), 10, 64)
 	}
+	lastRender := time.Time{}
 	events := make(chan resultEvent, 128)
 	launch := func(id string, fn func() error) {
 		busy[id] = true
@@ -222,6 +224,21 @@ func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir 
 		}
 		now := time.Now()
 		q.set("heartbeat", strconv.FormatInt(now.Unix(), 10))
+		if now.Sub(lastRender) >= 30*time.Second {
+			lastRender = now
+			for root := range last {
+				id := "workpad:" + root
+				if !busy[id] {
+					launch(id, func() error {
+						var active bool
+						if err := q.QueryRow("SELECT EXISTS(SELECT 1 FROM pads WHERE root=?)", root).Scan(&active); err != nil || !active {
+							return err
+						}
+						return q.renderWork(root)
+					})
+				}
+			}
+		}
 		for _, sub := range polls {
 			id := sub.key()
 			if !busy[id] && !now.Before(next[id]) {
@@ -312,6 +329,10 @@ func (q queue) serveIn(parent context.Context, rs routes, cap, seconds int, dir 
 				return ev.err
 			}
 			delete(busy, ev.key)
+			if strings.HasPrefix(ev.key, "workpad:") && ev.err != nil {
+				fmt.Fprintln(os.Stderr, "Factory projection failed", ev.key, ev.err)
+				continue
+			}
 			if ev.err == nil {
 				continue
 			}

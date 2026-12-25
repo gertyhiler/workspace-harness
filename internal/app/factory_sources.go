@@ -154,7 +154,19 @@ func (q queue) baseline(ctx context.Context, r route, mode string) error {
 	}
 	return nil
 }
+
+// A local switch for future polls. In-flight work and manual dispatch
+// retain their existing authorization and lifecycle.
+func (q queue) intake(root string) string {
+	if q.get("intake:"+root) == "off" {
+		return "off"
+	}
+	return "on"
+}
 func (q queue) pollSource(ctx context.Context, s subscription) error {
+	if q.intake(s.Root) == "off" {
+		return nil
+	}
 	err := providers[s.source.Provider].sync(ctx, q, s.route, s.source, "poll")
 	key := "error:" + s.key()
 	if ctx.Err() != nil {
