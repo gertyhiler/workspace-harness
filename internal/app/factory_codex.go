@@ -25,8 +25,10 @@ type runtimeStatus struct {
 	ActiveFlags []string
 }
 type turnItem struct {
-	Type, Text string
-	Questions  []json.RawMessage
+	Tool, SenderThreadID, Status, Model string
+	ReceiverThreadIDs                   []string
+	Type, Text                          string
+	Questions                           []json.RawMessage
 }
 type codexTurn struct {
 	ID, Status string
@@ -56,7 +58,7 @@ type envelope struct {
 		Turn       codexTurn
 		Status     runtimeStatus
 		Item       turnItem
-		TokenUsage struct{ Total struct{ TotalTokens int64 } }
+		TokenUsage struct{ Total tokenTotals }
 	}
 }
 
@@ -169,6 +171,9 @@ func (c *codexClient) begin(j *factoryJob, r route, pol policy) error {
 		label += " · " + j.step()
 	}
 	prompt := assignment(*j, r)
+	if j.Targeted {
+		prompt += "\nFull review allowance exhausted. Only verify fixes and affected scenarios against prior evidence for this exact base, candidate, requirements and inputs. Do not start another full review. If prior evidence is missing, required coverage cannot be established or a new material issue appears, withhold GO and escalate to the owner using the workflow output contract."
+	}
 	args := obj{"threadId": j.Thread, "input": []obj{{"type": "text", "text": prompt}}}
 	if pol.Effort != "" {
 		args["effort"] = pol.Effort

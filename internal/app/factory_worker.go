@@ -303,6 +303,9 @@ func (q queue) worker(ctx context.Context, r route, j factoryJob) error {
 		return nil
 	}
 	j.Reason = reason
+	if e = q.dispatchWork(r, &j, pol); e != nil {
+		return e
+	}
 	if e = c.begin(&j, r, pol); e != nil {
 		return e
 	}
@@ -347,6 +350,10 @@ func (q queue) watch(ctx context.Context, c *codexClient, r route, j *factoryJob
 	events := make(chan envelope, 32)
 	done := make(chan struct{})
 	defer close(done)
+	managed := *j
+	stage := managed.step()
+	managed.Flow = stage
+	managed.Run = nil
 	go func() {
 		defer close(events)
 		for {
@@ -354,7 +361,10 @@ func (q queue) watch(ctx context.Context, c *codexClient, r route, j *factoryJob
 			if c.ReadJSON(&msg) != nil {
 				return
 			}
-			if msg.Params.ThreadID != j.Thread {
+			if msg.Params.ThreadID != managed.Thread || msg.Params.Item.Tool == "spawnAgent" {
+				if msg.Method == "thread/tokenUsage/updated" || (msg.Method == "item/completed" && msg.Params.Item.Tool == "spawnAgent") {
+					q.observeChild(r.Root, managed, msg)
+				}
 				continue
 			}
 			select {
@@ -376,8 +386,8 @@ func (q queue) watch(ctx context.Context, c *codexClient, r route, j *factoryJob
 			if !ok {
 				return errors.New("lost event stream")
 			}
-			last = time.Now()
 			p := msg.Params
+			last = time.Now()
 			switch msg.Method {
 			case "thread/status/changed":
 				if p.Status.Type == "active" {
@@ -394,6 +404,9 @@ func (q queue) watch(ctx context.Context, c *codexClient, r route, j *factoryJob
 					q.save(*j)
 				}
 			case "thread/tokenUsage/updated":
+				if err := q.usage("codex", j.Thread, j.step(), j.Attempts, j.turnPolicy(r).Model, p.TokenUsage.Total); err != nil {
+					return err
+				}
 				j.Tokens = p.TokenUsage.Total.TotalTokens
 				q.save(*j)
 			case "turn/completed":

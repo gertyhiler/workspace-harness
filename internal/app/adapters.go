@@ -78,6 +78,8 @@ func startup(s *Session) string {
 }
 func hook(client string, in io.Reader, out io.Writer) {
 	var event struct {
+		Session    string `json:"session_id"`
+		Kind       string `json:"hook_event_name"`
 		Cwd        string `json:"cwd"`
 		Additional string `json:"additionalContext"`
 	}
@@ -86,6 +88,12 @@ func hook(client string, in io.Reader, out io.Writer) {
 	}
 	s, e := openSession(event.Cwd)
 	if e != nil {
+		return
+	}
+	if event.Session != "" && event.Kind != "" {
+		workHook(s.Root, client, event.Session, event.Kind)
+	}
+	if client == "codex" && event.Kind != "" && event.Kind != "SessionStart" {
 		return
 	}
 	text := startup(s)
@@ -114,7 +122,7 @@ func clientHome(client string) string {
 
 const pluginHead = "// workspace-harness managed v1\n"
 
-func plugin(exe string) string {
+func previousPlugin(exe string) string {
 	quoted, _ := json.Marshal(exe)
 	return pluginHead + `import { execFileSync } from "node:child_process";
 function context(directory) {
@@ -188,52 +196,59 @@ func codexHooks(b []byte, exe string, install bool) ([]byte, error) {
 	if value, found := doc["hooks"]; found && (json.Unmarshal(value, &hooks) != nil || hooks == nil) {
 		return nil, errors.New("unexpected hook format")
 	}
-	var list []json.RawMessage
-	if v, found := hooks["SessionStart"]; found && json.Unmarshal(v, &list) != nil {
-		return nil, errors.New("invalid SessionStart")
-	}
-	cmd, e := command(exe)
-	if e != nil {
-		return nil, e
-	}
-	entry, _ := json.Marshal(Item{"hooks": []Item{{"type": "command", "command": cmd, "timeout": 3, "statusMessage": "Workspace Harness"}}})
-	next := []json.RawMessage{}
-	found := false
-	for _, raw := range list {
-		var group struct {
-			Hooks []struct{ Command, StatusMessage string }
+	changed := false
+	for _, name := range []string{"SessionStart", "UserPromptSubmit", "Stop"} {
+		var list []json.RawMessage
+		if v, found := hooks[name]; found && json.Unmarshal(v, &list) != nil {
+			return nil, errors.New("invalid " + name)
 		}
-		if json.Unmarshal(raw, &group) != nil {
-			return nil, errors.New("unexpected hook entry")
+		cmd, e := command(exe)
+		if e != nil {
+			return nil, e
 		}
-		owned := false
-		for _, h := range group.Hooks {
-			if h.StatusMessage == "Workspace Harness" {
-				var original, expected any
-				json.Unmarshal(raw, &original)
-				json.Unmarshal(entry, &expected)
-				actual, _ := json.Marshal(original)
-				want, _ := json.Marshal(expected)
-				if string(actual) != string(want) {
-					return nil, errors.New("managed hook drift: inspect hooks.json")
+		entry, _ := json.Marshal(Item{"hooks": []Item{{"type": "command", "command": cmd, "timeout": 3, "statusMessage": "Workspace Harness"}}})
+		next := []json.RawMessage{}
+		found := false
+		for _, raw := range list {
+			var group struct {
+				Hooks []struct{ Command, StatusMessage string }
+			}
+			if json.Unmarshal(raw, &group) != nil {
+				return nil, errors.New("unexpected hook entry")
+			}
+			owned := false
+			for _, h := range group.Hooks {
+				if h.StatusMessage == "Workspace Harness" {
+					var original, expected any
+					json.Unmarshal(raw, &original)
+					json.Unmarshal(entry, &expected)
+					actual, _ := json.Marshal(original)
+					want, _ := json.Marshal(expected)
+					if string(actual) != string(want) {
+						return nil, errors.New("managed hook drift: inspect hooks.json")
+					}
+					owned = true
+					found = true
+				} else if strings.HasSuffix(h.Command, " hook codex") {
+					return nil, errors.New("unmanaged WH hook already present")
 				}
-				owned = true
-				found = true
-			} else if strings.HasSuffix(h.Command, " hook codex") {
-				return nil, errors.New("unmanaged WH hook already present")
+			}
+			if !owned {
+				next = append(next, raw)
 			}
 		}
-		if !owned {
-			next = append(next, raw)
+		if !install && !found {
+			continue
 		}
+		if install {
+			next = append(next, entry)
+		}
+		changed = true
+		hooks[name], _ = json.Marshal(next)
 	}
-	if !install && !found {
+	if !changed {
 		return b, nil
 	}
-	if install {
-		next = append(next, entry)
-	}
-	hooks["SessionStart"], _ = json.Marshal(next)
 	doc["hooks"], _ = json.Marshal(hooks)
 	data, e := json.MarshalIndent(doc, "", "  ")
 	return append(data, '\n'), e
@@ -272,7 +287,7 @@ func adapter(o Options) Result {
 			return fail(5, e)
 		}
 	} else {
-		if e == nil && string(b) != plugin(exe) && string(b) != legacyPlugin(exe) {
+		if e == nil && string(b) != plugin(exe) && string(b) != previousPlugin(exe) && string(b) != legacyPlugin(exe) {
 			return fail(5, errors.New("plugin ownership conflict"))
 		}
 		if install {
@@ -308,4 +323,17 @@ func (s *Session) hasWorktreeOverrides() bool {
 		}
 	}
 	return slices.ContainsFunc(s.M.Projects, func(p model.Project) bool { return p.Worktrees != "" })
+}
+
+func plugin(exe string) string {
+	s := previousPlugin(exe)
+	s = strings.Replace(s, "function context(directory)", "function context(directory, session_id, hook_event_name = 'context')", 1)
+	s = strings.Replace(s, "JSON.stringify({cwd: directory})", "JSON.stringify({cwd: directory, session_id, hook_event_name})", 1)
+	s = strings.Replace(s, `"experimental.chat.system.transform": async (_, {system})`, `event: async ({event}) => {
+        if (event.type === "session.idle" && event.properties?.sessionID)
+          context(directory, event.properties.sessionID, "session.idle");
+      },
+      "experimental.chat.system.transform": async (input, {system})`, 1)
+	s = strings.Replace(s, "const text = context(directory);", "const text = context(directory, input?.sessionID);", 1)
+	return strings.Replace(s, "context(ctx.location.directory);", "context(ctx.location.directory, event.sessionID ?? event.session?.id);", 1)
 }

@@ -13,6 +13,8 @@ import (
 )
 
 const factoryHelp = `wh factory · local pilot
+  intake on|off|status [--cwd ROOT]   control automatic input for this root only
+  work                              local workpads and managed session usage
   plan [--cwd ROOT]                 inspect resolved source settings and policy fingerprints
   migrate [--cwd ROOT] [--apply]    preview or install reviewed config.next.yaml and rebind trusted jobs
   init [--cwd ROOT]                 trust reviewed workspace config and baseline selectors
@@ -72,6 +74,9 @@ func factoryCLI(args []string) error {
 		return nil
 	}
 	cmd := args[0]
+	if cmd == "work" {
+		return workCLI(args[1:])
+	}
 	if cmd == "version" {
 		fmt.Println(pilotVersion)
 		return nil
@@ -122,7 +127,7 @@ func factoryCLI(args []string) error {
 	defer q.Close()
 	ctx := context.Background()
 	switch cmd {
-	case "migrate", "init", "preview", "workflows", "plan":
+	case "intake", "migrate", "init", "preview", "workflows", "plan":
 		cwd := opts["--cwd"]
 		if cwd == "" {
 			cwd = "."
@@ -130,6 +135,20 @@ func factoryCLI(args []string) error {
 		s, e := openSession(cwd)
 		if e != nil {
 			return e
+		}
+		if cmd == "intake" {
+			if len(pos) != 1 {
+				return errors.New(factoryHelp)
+			}
+			switch pos[0] {
+			case "on", "off":
+				q.set("intake:"+s.Root, pos[0])
+			case "status":
+			default:
+				return errors.New(factoryHelp)
+			}
+			fmt.Println(s.Root, "automatic intake", q.intake(s.Root))
+			return nil
 		}
 		if cmd == "migrate" {
 			if len(pos) > 0 {

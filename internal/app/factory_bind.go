@@ -227,6 +227,9 @@ func (q queue) eventWorker(ctx context.Context, c *codexClient, r route, j facto
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if err := q.dispatchWork(r, &j, pol); err != nil {
+		return err
+	}
 	if e := c.begin(&j, r, pol); e != nil {
 		return e
 	}

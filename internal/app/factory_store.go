@@ -13,6 +13,7 @@ import (
 )
 
 type factoryJob struct {
+	Targeted  bool            `json:",omitempty"`
 	Previous  json.RawMessage `json:"CI,omitempty"`
 	Run       *processRun     `json:",omitempty"`
 	CardHead  string          `json:",omitempty"`
@@ -67,7 +68,7 @@ func openQueueAt(dir string) (queue, error) {
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT NOT NULL, action TEXT DEFAULT '');
- CREATE TABLE IF NOT EXISTS meta (id TEXT PRIMARY KEY, value TEXT NOT NULL);`)
+ CREATE TABLE IF NOT EXISTS meta (id TEXT PRIMARY KEY, value TEXT NOT NULL);` + workSchema)
 	if err != nil {
 		db.Close()
 		return queue{}, err

@@ -76,6 +76,14 @@ Use one capture in the branch pattern. List binding sources in order starting wi
 
 GitLab and GitHub Issues read up to 50 pages of 100, Jira up to 10,000 records. After a full scan, overlapping update windows refresh membership. Full scans reconcile deletions hourly. Jira generates transport queries from the validated prefix and poll window. No tracker expression belongs in a selector.
 
+## Upgrade from 0.19
+
+1. Before replacing the binary, record `wh factory plan` and outstanding work for each workspace. Stop automatic scheduling and drain active workers. Back up SQLite state, private policies and client integrations. Retain the 0.19 binary. Keep `.factory/work/` private and outside version control.
+2. With unchanged 0.19 policies, compare the new plan and status against the originals. Opening the queue adds tables for workpads, sessions, usage and reviews. New managed dispatches register their threads. Historical chats are never imported. The [process migration](#process-migration) below concerns 0.18.
+3. Review any new `max_full_reviews` settings separately. They change the policy fingerprint. Check pending work before trusting policy changes. Preview `wh adapter install CLIENT` for each previously installed adapter, review new hook events, then apply with `--apply` and restart the client if approved.
+4. [Check intake](#switching-automatic-intake) on each host before resuming scheduling. It defaults to on. Check a managed test assignment and verify a personal session remains outside its workpad.
+5. To roll back before dispatch, stop writers and restore the binary, queue backup, policies and adapters together. After dispatch reconcile external effects and new work first. An older scheduler does not honor the intake switch.
+
 ## Process migration
 
 1. Keep the 0.18 binary and compare trusted routes with its `wh factory plan`. Prepare `.factory/config.next.yaml` and any new Markdown alongside the current files. Retain existing templates until migration. Remove `ci_handoff`. Declare each author and intake explicitly. Review the graph and every capability, including any reviewer return flag.
@@ -387,3 +395,86 @@ CEL exposes event.workflow, result, wait, status, output.fixable, manual and att
 The [synthetic policy and executable trace](../../internal/app/factory_process_test.go) demonstrate Jira and GitLab. Require an explicit guard covering scope and permission. Restrict the deployment account to the intended test environment. Set step environment and ref and matching action inputs.environment. A deploy step returns STARTED with deploy_pipeline containing id, sha and ref. Wait on event.output.deploy_pipeline. Factory checks project, integration head, candidate ancestry and the environment deployment. Keep the MR in Draft. Route a failure to read-only diagnosis.
 
 A notify step requires a successful matching deployment, a recipient, a mention, the posting account, a scenario and the handoff gate. Return DONE with the numeric comment ID. Factory reads the issue and verifies the comment, operation ID and exact pipeline link before any subsequent report workflow. Provider permissions, integration ancestry and connector support for plain-text comments must be verified locally before enabling the route.
+
+## Local work and acceptance
+
+From a registered workspace, use a short stable identifier and a sanitized goal.
+A local assignment does not require an issue or start a model.
+
+```sh
+wh factory work new booking-forms "Check date selection"
+wh factory work scope booking-forms "Desktop and compact layouts"
+wh factory work progress booking-forms "Reproduced both states"
+wh factory work proof booking-forms "Base and candidate revisions, test inputs, local evidence path"
+wh factory work state booking-forms acceptance
+wh factory work next booking-forms "Confirm both views"
+wh factory work render
+```
+
+Open `.factory/work/booking-forms/workpad.md` in the workspace for the current
+state, notes, managed sessions and observed usage. Keep these private outputs
+out of version control and shared folders. SQLite in the local Factory state
+directory is authoritative. Rendering replaces generated files. Use the CLI
+to add scope, decision, progress, proof, blocker, next or result entries.
+Never paste conversations, credentials, prompts or private tracker bodies.
+Existing unmanaged files block rendering. No network is needed to render.
+
+A trusted dispatch groups jobs for a route and issue. To join several
+repositories under a single assignment, run `wh factory work link ID JOB`
+for each full local queue key before review. A named group owns its members.
+Linking moves the notes and review ledger of an automatic group. Old generated
+files may remain as historical snapshots. A work state is one of active,
+decision, acceptance, blocked or done. Mark done only after recording a verified
+result. A local state never authorizes publication, QA assignment or release.
+The running scheduler refreshes active roots periodically. When it is off,
+render again after changes. Final reports stay in the local queue.
+
+Use `wh factory work reconcile ID` to recheck trusted linked jobs against
+tracker status, Git, CI and required proofs. It records observations locally.
+Untrusted policies, inaccessible providers and revision changes require
+verification before retrying a delivery. This command dispatches no jobs.
+Check local evidence paths separately. Keep the normal workflow readback,
+identity and effect checks in force even after reconciliation.
+
+### Session boundaries and cost
+
+Factory registers its own thread at dispatch. A completed spawn from a bound
+parent identifies a child. Hooks only update registered IDs in the same
+workspace. To integrate another trusted launcher, the launcher can call
+`wh factory work attach ID CLIENT NEW_MANAGED_SESSION` immediately after
+creating a fresh managed session, or `wh factory work child CLIENT PARENT CHILD`
+for a verified spawn. Use codex or opencode. Never supply an originating
+personal session ID, infer membership from directories, import chat history
+or register an existing conversation. Pass only the approved task.
+Hooks cannot validate an operator's claim about the source of an ID.
+
+Reinstall the adapters after reviewing their changes. SessionStart,
+UserPromptSubmit and Stop are metadata hints. OpenCode context and idle
+coverage depends on the plugin API and availability of a session ID.
+A manual continuation, disconnect or Stop does not prove completion.
+Usage is observed during connected worker streams. Cumulative input minus
+cached input, cached input and output accrue separately by stage, attempt,
+session and requested model. Missing counters, offline work, reset counters
+and activity outside the stream can undercount. The observed subtotal is
+not a bill. Treat unavailable data as unknown.
+
+Set `max_full_reviews: 2` on each independent full review workflow that shares
+the assignment limit. Leave aggregation and targeted checks outside it.
+The ledger reserves a slot at dispatch per independent review turn.
+Beyond the allowance the worker instructs the reviewer to check fixes and
+affected paths only, escalating missing or invalid evidence. This is a prompt
+constraint. It cannot attest to model compliance or waive required checks.
+Use the same positive value across participating workflows. Omitting the
+setting keeps existing behavior. Review policy fingerprints before activation.
+
+### Switching automatic intake
+
+Use `wh factory intake off`, `wh factory intake status` and
+`wh factory intake on` from the workspace or with `--cwd ROOT`.
+The switch is local, persistent and defaults to on. It skips future source
+polls only. A poll already in flight may finish. Explicit enqueue, accepted
+jobs and CI waits keep their normal behavior. The switch neither grants trust
+nor overrides disabled selectors. For a manual host change, turn intake off,
+drain and verify pending work, compare outstanding external effects and then
+enable the other host. Never assume an unreachable host is off. Do not
+copy state databases or client history between hosts.
